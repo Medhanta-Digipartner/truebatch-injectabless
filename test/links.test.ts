@@ -121,7 +121,8 @@ type StepJson = { id: string; state: string; values: Record<string, unknown>; so
   handFields: { name: string }[]; problems: string[]; contentHash: string; results: Record<string, { ok: boolean; message?: string }> };
 const stepOf = async (id: number, key: string) => ((await as('asha', 'GET', `/api/batches/${id}`)).json() as { steps: StepJson[] }).steps.find((s) => s.id === key)!;
 const act = (who: string, id: number, key: string, action: string, body: object = {}) => as(who, 'POST', `/api/batches/${id}/steps/${key}/${action}`, body);
-const record = (id: number, key: string, values: object) => act('asha', id, key, 'record', { values });
+// reason: a value changed while the step is out of limits (fix 30 Nov 2026: the weighings here are off target).
+const record = (id: number, key: string, values: object, reason?: string) => act('asha', id, key, 'record', { values, ...(reason ? { reason } : {}) });
 const sign = async (who: string, id: number, key: string, action: string) => act(who, id, key, action, { proof: proofFor(who), contentHash: (await stepOf(id, key)).contentHash });
 const problems = async (p: ReturnType<typeof record>) => ((await p).json() as { problems: string[] }).problems;
 const yieldStep = { block: { id: 'stage-yield', version: 1 }, checker: true, settings: { theoretical: '0.100 kg', yieldLimit: { low: '97.0', high: '100.5', unit: '%' } } };
@@ -384,7 +385,7 @@ describe('TI-12 MMS: only released, in-date lots of the material; certificate va
     try {
       expect(await problems(record(third.id, '0.1.0.1', { lot: 'API-OK', balance: 'eq-bal', gross: '15.000', tare: '0.850' }))).toEqual([
         'Lot API-OK has 2.85 kg available in MMS (after use in all TrueBatch products): 14.15 kg cannot be taken from it. Take at most 2.85 kg, or another lot.']);
-      expect((await record(third.id, '0.1.0.1', { lot: 'API-OK', balance: 'eq-bal', gross: '3.700', tare: '0.850' })).statusCode).toBe(200);
+      expect((await record(third.id, '0.1.0.1', { lot: 'API-OK', balance: 'eq-bal', gross: '3.700', tare: '0.850' }, 'Weighed again: less left')).statusCode).toBe(200);
     } finally {
       await t.owner.unsafe(`alter table ${S.mms}.lot_v1 drop column if exists stock_after_use`);
     }
@@ -402,7 +403,7 @@ describe('TI-12 a lot typed by hand after an MMS lot', () => {
     expect((await stepOf(x.id, '0.1.0.1')).source['lot.expiry']).toMatchObject({ from: 'mms' });
     await cut(S.mms);
     try {
-      const r = await record(x.id, '0.1.0.1', { lot: 'API-ASIS', ...handLabels('lot', 'lot') });
+      const r = await record(x.id, '0.1.0.1', { lot: 'API-ASIS', ...handLabels('lot', 'lot') }, 'Another lot');
       expect(r.statusCode, r.body).toBe(200);
     } finally { await restore(S.mms); }
     const s = await stepOf(x.id, '0.1.0.1');
@@ -421,13 +422,13 @@ describe('TI-12 a lot typed by hand after an MMS lot', () => {
     await cut(S.mms);
     try {
       // Only the lot typed: the step still holds API-OK's use-by date and assay.
-      expect((await record(x.id, '0.1.0.1', { lot: 'API-ASIS' })).statusCode).toBe(200);
+      expect((await record(x.id, '0.1.0.1', { lot: 'API-ASIS' }, 'Another lot')).statusCode).toBe(200);
       const stale = await sign('asha', x.id, '0.1.0.1', 'done');
       expect(stale.statusCode).toBe(409);
       expect(JSON.stringify(stale.json())).toMatch(/expiry or retest date on the label, whichever is first is the previous lot's: record it for lot API-ASIS/);
       expect(JSON.stringify(stale.json())).toMatch(/is the previous lot's/);
       // Picking the same lot again is not a new lot.
-      { const r = await record(x.id, '0.1.0.1', { ...handLabels('lot', 'lot'), assay: '99.0', lod: '0.5' }); expect(r.statusCode, r.body).toBe(200); }
+      { const r = await record(x.id, '0.1.0.1', { ...handLabels('lot', 'lot'), assay: '99.0', lod: '0.5' }, 'The new lot\'s label'); expect(r.statusCode, r.body).toBe(200); }
       expect((await record(x.id, '0.1.0.1', { lot: 'API-ASIS' })).statusCode).toBe(200);
       expect(JSON.stringify((await sign('asha', x.id, '0.1.0.1', 'done')).json())).not.toMatch(/previous lot/);
     } finally { await restore(S.mms); }

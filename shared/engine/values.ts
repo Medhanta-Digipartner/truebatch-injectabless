@@ -35,11 +35,20 @@ export interface Current {
   results: Record<string, Stored>;
   // Corrections replace a value; the original stays in the record. `pulled`: the new value came from a link (the
   // Logbook's cleaning facts of a corrected room, a corrected lot's certificate values), not typed.
-  replaced: { field: string; was: Value; now: Value; reason: string; person: number | null; at: Date; pulled?: true }[];
+  // Fix 30 Nov 2026: `outOfLimits`, a reading changed before signing while the step was out of limits (the results out
+  // of limits then, in words): a corrected out-of-limit reading, with its reason.
+  replaced: { field: string; was: Value; now: Value; reason: string; person: number | null; at: Date; pulled?: true; outOfLimits?: string[] }[];
   // The events of other steps (or rounds) the current results were worked out from.
   uses: number[];
   // Where each current value came from, when a link gives it (links.ts).
   source: Record<string, Source>;
+}
+
+/** The same value, whatever the order of its keys (a value read back from jsonb has its keys reordered). */
+export function sameValue(a: unknown, b: unknown): boolean {
+  const canon = (x: unknown): unknown => Array.isArray(x) ? x.map(canon)
+    : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).sort(([p], [q]) => (p < q ? -1 : p > q ? 1 : 0)).map(([k, y]) => [k, canon(y)])) : x;
+  return JSON.stringify(canon(a)) === JSON.stringify(canon(b));
 }
 
 /**
@@ -60,6 +69,10 @@ export function currentValues(events: readonly StepEvent[]): Current {
       const was = c.values[k];
       const from = e.payload.source?.[k];
       if (e.kind === 'corrected' && was !== undefined) c.replaced.push({ field: k, was, now: v, reason: e.payload.reason ?? '', person: e.person, at: e.at, ...(from && from.from !== 'hand' ? { pulled: true as const } : {}) });
+      // Fix 30 Nov 2026: a value recorded over another while the step was out of limits keeps the first one, as a correction.
+      else if (e.kind === 'value' && was !== undefined && e.payload.outOfLimits?.length && !sameValue(was, v)) {
+        c.replaced.push({ field: k, was, now: v, reason: e.payload.reason ?? '', person: e.person, at: e.at, outOfLimits: e.payload.outOfLimits });
+      }
       c.values[k] = v;
       // A value typed again replaces where it came from too.
       if (e.payload.source?.[k]) c.source[k] = e.payload.source[k]; else delete c.source[k];
