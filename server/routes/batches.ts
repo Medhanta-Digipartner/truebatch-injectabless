@@ -6,6 +6,8 @@ import { parseId, requirePermission, type SessionUser } from '../auth.js';
 import { usableItem } from '../master.js';
 import { dispensingRooms, isBalance, machineRefusal, roomRefusal } from '../../shared/engine/picks.js';
 import { weighTarget } from '../../shared/engine/values.js';
+import { WEIGHED, type Taken } from '../../shared/engine/dispense.js';
+import { dispenseChanged, dispenses, refreshRequirements, takeFromMms, takenValues, weighs } from '../dispense.js';
 import { batchEm, handProblem, lineOf, MEDIA_FILL, mediaFillTyped, mfgDateProblem, pullBulk, pullCoa, pullInProcess, pullItem, pullLot, pullMediaFill, pullQcResult, pulledWords, usableCoas, usableInProcess, usableResults } from '../pull.js';
 import { SignError, authenticateSigner, contentHash, sign, signBody } from '../signatures.js';
 import { masterVersion } from './masters.js';
@@ -216,6 +218,27 @@ async function readValues(app: FastifyInstance, tx: Tx, doc: MasterDoc, key: Ste
   const out: Record<string, Value> = {};
   const source: Record<string, Source> = {};
   const problems: string[] = [];
+  // 0. Dispensing in MMS (owner, 29 Nov 2026; server/dispense.ts): "Take from MMS" ({ dispense: 'mms' }) takes the lot,
+  // the balance and the sums of the gross and tare weights of MMS's weighings for the step's line; the lot and the
+  // balance are then read below as if picked. While MMS publishes its weighings they are never typed here; MMS down:
+  // typed from the balance print and marked typed by hand (a second person checks, QA's review lists them).
+  let fromMms: Taken | null = null;
+  let mmsDown = false;
+  if (WEIGHED[block.id]) {
+    if ('dispense' in raw) {
+      const { dispense, ...rest } = raw;
+      if (dispense !== 'mms') throw new StepError(400, 'invalid_values', ['dispense: only "mms" (take the weighings from MMS)']);
+      const t = await takeFromMms(app, doc, key, current, batchNo);
+      if (!t.ok) throw new StepError(409, 'not_dispensed', t.problems);
+      fromMms = t.take;
+      raw = { ...rest, ...(t.lot ? { lot: t.lot } : {}), balance: t.balance };
+    } else {
+      const weights = block.fields.filter((f) => ['gross', 'tare', 'balance'].includes(f.name) && f.name in raw);
+      const d = weights.length ? await dispenses(app, doc, key, batchNo) : null;
+      if (d?.state === 'ok') throw new StepError(400, 'invalid_values', weights.map((f) => `${f.label} comes from MMS dispensing: weigh in MMS, then take it from MMS here.`));
+      mmsDown = d?.state === 'down';
+    }
+  }
   // 1. the linked values: machines, rooms and lots
   for (const [name, x] of Object.entries(raw)) {
     const f = stepFields(block, step).find((y) => y.name === name);
@@ -226,7 +249,9 @@ async function readValues(app: FastifyInstance, tx: Tx, doc: MasterDoc, key: Ste
       const item = f.kind === 'machine' ? usableItem(await app.master.equipment(), String(x), 'machine') : usableItem(rooms, String(x), 'room');
       const type = 'type' in item ? item.type : item.area;
       // A8: a balance within its range for the quantity this step weighs.
-      const no = 'type' in item ? machineRefusal(stage, f, item, rooms, dispensingRooms(doc, rooms), isBalance(f) ? weighTarget(doc, key, current.results) : undefined) : roomRefusal(stage, item);
+      // Taken from MMS: the balance's range for the largest weighing MMS made on it (one container), not the whole target.
+      const most = fromMms && isBalance(f) ? fromMms.balances.find((b) => b.code.toLowerCase() === item.code.toLowerCase()) : undefined;
+      const no = 'type' in item ? machineRefusal(stage, f, item, rooms, dispensingRooms(doc, rooms), isBalance(f) ? (most ? { value: most.most, unit: most.unit } : weighTarget(doc, key, current.results)) : undefined) : roomRefusal(stage, item);
       if (no) { problems.push(no); continue; }
       // The area of the room it stands in, so a later stage that runs in that area keeps it in use by the batch (equipment_use_v1).
       const room = 'room' in item ? item.room : item.code;
@@ -324,6 +349,8 @@ async function readValues(app: FastifyInstance, tx: Tx, doc: MasterDoc, key: Ste
     out[name] = v as Value;
   }
   if (problems.length) throw new StepError(400, 'invalid_values', problems);
+  if (fromMms) { const t = takenValues(fromMms); Object.assign(out, t.values); Object.assign(source, t.source); }
+  if (mmsDown) for (const n of ['gross', 'tare']) if (out[n] !== undefined && !source[n]) source[n] = { from: 'hand', link: 'mms', state: 'down' };
   return { values: out, source };
 }
 
@@ -545,6 +572,8 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
             await audit(tx, { actorId: user.id, action: `step.${kind}`, objectType: 'batch', objectId: row!.id, new: { step: '0.1.0.1', event: e!.id, ...p } });
           }
         }
+        // Dispensing in MMS: what each weighing step of the new batch must dispense (report.batch_requirement_v1).
+        if (weighs(v.doc)) await refreshRequirements(tx, (await loadBatch(tx, row!.id))!);
         return { id: row!.id, batchNo };
       });
     } catch (e) {
@@ -781,6 +810,21 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
     return { link: r.link, coas: r.coas.map((c) => ({ coaNumber: c.coaNumber, shown: coaText(c) })), results: [] };
   });
 
+  // Dispensing in MMS (owner, 29 Nov 2026): MMS's weighings for a weighing step's line, for the step screen (shown, then
+  // taken with "Take from MMS"; the server takes them again when recorded). link 'none': dispensing is not done in MMS
+  // (the weights are typed); 'down': MMS does not answer (typed, marked by hand). `problems`: why they cannot be taken now.
+  app.get<{ Params: { id: string }; Querystring: { key?: string } }>('/api/batches/:id/dispense', anyUser, async (req, reply) => {
+    const id = parseId(req.params.id);
+    const l = id === null ? null : await loadBatch(sql, id);
+    const key = req.query.key ? parseKey(req.query.key) : null;
+    const v = l && key ? openSteps(l.doc, l.events, l.now).steps.find((s) => s.id === keyId(key)) : undefined;
+    if (!l || !key || !v) return reply.code(404).send({ error: 'not_found' });
+    const d = await dispenses(app, l.doc, key, l.batch.batchNo);
+    if (d.state !== 'ok') return { link: d.state, lineKey: 'lineKey' in d ? d.lineKey : null, rows: [], problems: [] };
+    const t = d.rows.some((r) => r.status === 'dispensed') ? await takeFromMms(app, l.doc, key, v, l.batch.batchNo) : null;
+    return { link: 'ok', lineKey: d.lineKey, rows: d.rows, problems: t && !t.ok ? t.problems : [], ...(t?.ok ? { net: { value: t.take.net, unit: t.take.unit }, lot: t.take.lot } : {}) };
+  });
+
   // The machines and rooms the Logbook has (their master-data ids), for the pick lists: while the link answers, only
   // these are offered (any other is refused, server/pull.ts); absent or down, every one is offered and typed by hand.
   // The machines and rooms the Logbook has (their master-data ids), for the pick lists: while the link answers, only
@@ -912,6 +956,8 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
             if (no) throw new StepError(409, 'not_in_stock', [no]);
           }
           if (action === 'done') { const no = await stockProblem(app, tx, l, v, v.values, v.results, v.source); if (no) throw new StepError(409, 'not_in_stock', [no]); }
+          // Dispensing in MMS: the weighings taken are still MMS's (none added or cancelled there since).
+          if (action === 'done') { const no = await dispenseChanged(app, l.doc, v, l.batch.batchNo); if (no) throw new StepError(409, 'dispense_changed', [no]); }
           // Signed again after an input changed: the results worked out again, as shown, are stored with the signature.
           if (action === 'done' && v.inputChanged.length) payload = { results: evaluate(l.doc, l.events, key, v.values, uses), uses };
           // Only trained people sign (owner, 17 Nov 2026): the signer's training in the step's skill, read from Recruitment now.
@@ -954,6 +1000,8 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
           // 5. audit
           await audit(tx, { actorId: user.id, action: `step.${rule.event}`, objectType: 'batch', objectId: id, new: { step: v.id, event: ev!.id, ...payload }, reason: b.reason ?? null });
           await recordClosedStages(tx, id, before.stages, user.id);
+          // Dispensing in MMS: the batch's requirement as the engine works it out now (report.batch_requirement_v1).
+          if (weighs(l.doc)) await refreshRequirements(tx, (await loadBatch(tx, id))!);
           return { ok: true, eventId: ev!.id };
         });
       } catch (e) {
