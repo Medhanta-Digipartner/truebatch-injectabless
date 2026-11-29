@@ -6,7 +6,7 @@ import { parseId, requirePermission, type SessionUser } from '../auth.js';
 import { usableItem } from '../master.js';
 import { dispensingRooms, isBalance, machineRefusal, roomRefusal } from '../../shared/engine/picks.js';
 import { weighTarget } from '../../shared/engine/values.js';
-import { WEIGHED, type Taken } from '../../shared/engine/dispense.js';
+import { counts, WEIGHED, type Taken } from '../../shared/engine/dispense.js';
 import { dispenseChanged, dispenses, refreshRequirements, takeFromMms, takenValues, weighs } from '../dispense.js';
 import { batchEm, handProblem, lineOf, MEDIA_FILL, mediaFillTyped, mfgDateProblem, pullBulk, pullCoa, pullInProcess, pullItem, pullLot, pullMediaFill, pullQcResult, pulledWords, usableCoas, usableInProcess, usableResults } from '../pull.js';
 import { SignError, authenticateSigner, contentHash, sign, signBody } from '../signatures.js';
@@ -821,7 +821,7 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
     if (!l || !key || !v) return reply.code(404).send({ error: 'not_found' });
     const d = await dispenses(app, l.doc, key, l.batch.batchNo);
     if (d.state !== 'ok') return { link: d.state, lineKey: 'lineKey' in d ? d.lineKey : null, rows: [], problems: [] };
-    const t = d.rows.some((r) => r.status === 'dispensed') ? await takeFromMms(app, l.doc, key, v, l.batch.batchNo) : null;
+    const t = d.rows.some(counts) ? await takeFromMms(app, l.doc, key, v, l.batch.batchNo) : null;
     return { link: 'ok', lineKey: d.lineKey, rows: d.rows, problems: t && !t.ok ? t.problems : [], ...(t?.ok ? { net: { value: t.take.net, unit: t.take.unit }, lot: t.take.lot } : {}) };
   });
 
