@@ -173,7 +173,7 @@ describe('the sterile blocks of the injectables library', () => {
     expect(latestBlock('aseptic-ready')!.fields[0]).toEqual({ name: 'isolator', label: 'Isolator, RABS or blow-fill-seal machine', kind: 'machine', types: ['isolator', 'rabs', 'blow'] });
     expect(latestBlock('aseptic-ready')!.fields.map((f) => f.name)).toEqual(['isolator', 'people', 'apsReport', 'apsDue', 'itemsUseBy', 'airflow', 'assembly']);
     expect(findBlock({ id: 'aseptic-ready', version: 2 })!.fields.some((f) => f.name === 'gloves')).toBe(true);
-    expect(latestBlock('seal-check')!.fields[0]).toEqual({ name: 'capper', label: 'Capping machine', kind: 'machine', types: ['capping', 'crimper'] });
+    expect(latestBlock('seal-check')!.fields[0]).toEqual({ name: 'capper', label: 'Capping or sealing machine', kind: 'machine', types: ['capping', 'crimper', 'sealing'] });
     // Version 1 stays as it was, for the batches recorded with it.
     expect(findBlock({ id: 'aseptic-ready', version: 1 })!.fields.some((f) => f.kind === 'machine')).toBe(false);
     expect(findBlock({ id: 'seal-check', version: 1 })!.fields.some((f) => f.kind === 'machine')).toBe(false);
@@ -219,6 +219,23 @@ describe('a limit of the wrong kind', () => {
     const wrong = masterChecks(one('terminal-sterilise', { medium: 'moist heat', lethalityLimit: { low: '15', unit: 'min' } })).filter((p) => /lethality limit is needed/.test(p.message));
     expect(wrong).toEqual([expect.objectContaining({ level: 'error', path: 'stages[0].steps[0].settings.lethalityLimit' })]);
     expect(masterChecks(one('terminal-sterilise', { medium: 'moist heat', lethalityLimit: { low: '15', unit: 'F-min' } })).filter((p) => /limit is needed/.test(p.message))).toEqual([]);
+  });
+
+  // End-to-end run 29 Nov 2026: version 2 works the lethality out from the probes' temperatures (I20R); the designer
+  // offered only °C/K/°F for its minimum lethality and the master check let "15 °C" through (it failed at the batch).
+  it('terminal sterilisation version 2: the minimum lethality is in F-min (the designer offers it), a temperature is refused at the designer', () => {
+    const b = findBlock({ id: 'terminal-sterilise', version: 2 })!;
+    expect(neededKind(b, 'lethalityLimit', {})).toBe('lethality');
+    const v2 = (lethalityLimit: object) => {
+      const doc = one('terminal-sterilise', {});
+      const st = doc.stages[0]!.steps[0]!;
+      st.block = { id: 'terminal-sterilise', version: 2 };
+      st.settings = { medium: 'moist heat', readings: '5', interval: '1 min', lethalityLimit } as never;
+      return masterChecks(doc).filter((p) => /limit is needed/.test(p.message));
+    };
+    expect(v2({ low: '15', unit: '°C' })).toEqual([expect.objectContaining({ level: 'error', path: 'stages[0].steps[0].settings.lethalityLimit',
+      message: 'Minimum lethality (validated F0 or FH): a lethality limit is needed here, not temperature (°C)' })]);
+    expect(v2({ low: '15', unit: 'F-min' })).toEqual([]);
   });
 });
 

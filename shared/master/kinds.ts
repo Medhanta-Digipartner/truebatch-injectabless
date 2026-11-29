@@ -9,6 +9,9 @@ import type { Step } from './schema.js';
 export const kindOfUnit = (symbol: string | undefined): Kind | undefined => (symbol === undefined ? undefined : findUnit(symbol)?.kind);
 
 const PERCENT_RESULT = ['T3', 'T4', 'T5'];
+// A calculation whose result is of a kind of its own, whatever its inputs are: I20's lethality is worked out from
+// temperatures, but its limit is a lethality in F-min, never a temperature (end-to-end run, 29 Nov 2026).
+export const RESULT_KIND: Record<string, Kind> = { I20: 'lethality', I20R: 'lethality' };
 export const CHECKS = /^(C\d|F2)$/;
 
 /** The kind of a field, setting or calculation of a block in a step (undefined when it cannot be told). */
@@ -41,6 +44,7 @@ export function neededKind(block: Block, setting: string, settings: Step['settin
     if (s?.kind === 'limit' && PERCENT_RESULT.includes(c.template)) return 'fraction';
     if (s?.kind === 'limit' && c.template === 'F2') return undefined;
     if (s?.kind === 'limit' && c.template === 'T13') return 'time';
+    if (s?.kind === 'limit' && RESULT_KIND[c.template] && refsIn(c.args.limit).includes(setting)) return RESULT_KIND[c.template];
     // I19's test temperature range limits the test temperature (°C), not the result (a pressure).
     if (s?.kind === 'limit' && c.template === 'I19' && refsIn(c.args.temperatureRange).includes(setting)) {
       const t = refsIn(c.args.temperature)[0];

@@ -152,7 +152,7 @@ describe('the sterility assurance summary at release', () => {
       .toBe('Isolator, RABS or blow-fill-seal machine: EQS-ISO-01 · Filling isolator (LEAD at use: EQS-ISO-01: clean)');
     const cap = { ...iso, code: 'EQS-CAP-01', name: 'Vial capping machine', type: 'Capping machine' };
     expect(summaryOf(row({ capper: cap }, { capper: { from: 'hand', link: 'logbook', state: 'down' } }), latestBlock('seal-check')).said[0])
-      .toBe('Capping machine: EQS-CAP-01 · Vial capping machine (LEAD down at use: its status answered by hand)');
+      .toBe('Capping or sealing machine: EQS-CAP-01 · Vial capping machine (LEAD down at use: its status answered by hand)');
     // Display backlog 12: the line's media fill with its outcome and next date in words, not the protocol number only.
     const aps = { from: 'qual', asOf: null, shown: 'Qualification media fill PRT-2026-0058 of RM-207: pass, next 2027-05-18' };
     expect(summaryOf(row({ isolator: iso, apsReport: 'PRT-2026-0058', apsDue: '2027-05-18' }, { apsReport: aps }), latestBlock('aseptic-ready')).said[1])

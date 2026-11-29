@@ -81,8 +81,9 @@ export const weightUnit = (doc: MasterDoc, key: StepKey) => {
 /**
  * "Take from MMS": the step's lot, balance, gross and tare from MMS's weighings for its line (their sums). The lot and
  * the balance are then read as if picked (the lot from MMS with its certificate values, the balance from master data and
- * the Logbook), the balance's range for the largest weighing made on it. Every balance MMS used must be one this step
- * may use. Refused in words when they cannot be taken (shared/engine/dispense.ts taken).
+ * the Logbook). Every balance MMS used must be one this step may use (its type and room). Its range is not checked
+ * again: MMS weighed on the booth's balance within the booth's capacity and minimum weight (end-to-end run 29 Nov 2026:
+ * a range guessed from the balance's name refused a weighing MMS had accepted, and the line could never be taken). Refused in words when they cannot be taken (shared/engine/dispense.ts taken).
  */
 export async function takeFromMms(app: FastifyInstance, doc: MasterDoc, key: StepKey, current: StepView, batchNo: string):
   Promise<{ ok: true; take: Taken; lot?: string; balance: string } | { ok: false; problems: string[] }> {
@@ -102,7 +103,7 @@ export async function takeFromMms(app: FastifyInstance, doc: MasterDoc, key: Ste
   for (const b of t.value.balances) {
     const m = equipment.find((e) => e.code.toLowerCase() === b.code.toLowerCase());
     if (!m || !m.active) { problems.push(`Balance ${b.code} that MMS weighed on is ${m ? 'not active' : 'not'} in master data.`); continue; }
-    const no = f ? machineRefusal(stage, f, m, rooms, dispensingRooms(doc, rooms), isBalance(f) ? { value: b.most, unit: b.unit } : undefined) : null;
+    const no = f ? machineRefusal(stage, f, m, rooms, dispensingRooms(doc, rooms), undefined) : null;
     if (no) { problems.push(`MMS weighed on balance ${b.code}: ${no.replace(/[\s.]+$/, '')}.`); continue; }
     if (b.code.toLowerCase() === t.value.balanceCode.toLowerCase()) balance = m.itemId;
   }

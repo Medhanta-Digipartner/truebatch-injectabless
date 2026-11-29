@@ -30,12 +30,15 @@ export function roomRefusal(stage: Stage, r: PickRoom): string | null {
 const MASS: Record<string, number> = { mg: 1e-6, g: 1e-3, kg: 1 };
 /**
  * Fix round 21 Nov 2026 (A8): a balance's capacity, from its name in master data ("Platform balance 300 kg",
- * "Analytical balance 220 g"); none when the name gives none (then the range is not checked).
+ * "Analytical balance 220 g"); none when the name gives none (then the range is not checked). End-to-end run 29 Nov
+ * 2026: a name may also give the readability ("Dispensing balance 3 kg, 0.01 g", "Dispensing balance (readability
+ * 0.001 g) 620 g"), never a capacity: a weight after "readability", "resolution", "d =" or "±" is left out, and so is
+ * one below 1 g; the capacity is the largest weight left.
  */
 export function balanceCapacity(m: PickMachine): number | null {
-  const all = [...(m.name ?? '').matchAll(/(\d+(?:\.\d+)?)\s*(mg|g|kg)\b/gi)];
-  const last = all.at(-1);
-  return last ? Number(last[1]) * MASS[last[2]!.toLowerCase()]! : null;
+  const name = (m.name ?? '').replace(/(readability|resolution|\bd\s*=|±)\s*\d+(?:\.\d+)?\s*(mg|g|kg)\b/gi, '');
+  const kg = [...name.matchAll(/(\d+(?:\.\d+)?)\s*(mg|g|kg)\b/gi)].map((x) => Number(x[1]) * MASS[x[2]!.toLowerCase()]!).filter((x) => x >= 0.001);
+  return kg.length ? Math.max(...kg) : null;
 }
 // The smallest share of its capacity a balance weighs (0.5 %): 40 g is not weighed on a 300 kg platform balance.
 export const BALANCE_MIN_SHARE = 0.005;

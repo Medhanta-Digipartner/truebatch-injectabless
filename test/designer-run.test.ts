@@ -32,11 +32,11 @@ describe('designer findings of the TrueBatch Tablets 17 Nov 2026 run', () => {
     const seal = doc.stages[filling]!.steps.findIndex((t) => t.block.id === 'seal-check');
     const at = (md: typeof MD) => placeChecks(doc, md).filter((p) => p.path.startsWith(`stages[${filling}]`));
     expect(at(MD)).toEqual([{ level: 'warning', rule: 'TI-11', path: `stages[${filling}].steps[${seal}]`,
-      message: 'No capping machine stands in a room this stage allows (Aseptic filling, Capping): CAP-01 stands in RM-110. Allow its room in the stage settings, or engineering moves it in master data' }]);
+      message: 'No capping or sealing machine stands in a room this stage allows (Aseptic filling, Capping): CAP-01 stands in RM-110. Allow its room in the stage settings, or engineering moves it in master data' }]);
     // The filling machine stands in the filling room: no warning for it; with the capper moved, none.
     expect(at({ ...MD, equipment: MD.equipment.map((m) => (m.code === 'CAP-01' ? { ...m, room: 'RM-202' } : m)) })).toEqual([]);
     // A type master data does not have at all.
-    expect(at({ ...MD, equipment: MD.equipment.filter((m) => m.code !== 'CAP-01') })[0]!.message).toMatch(/^Master data has no capping machine/);
+    expect(at({ ...MD, equipment: MD.equipment.filter((m) => m.code !== 'CAP-01') })[0]!.message).toMatch(/^Master data has no capping or sealing machine/);
     // A balance in a dispensing room of the master is found there.
     const weigh = doc.stages[0]!.steps.findIndex((t) => t.block.id === 'weigh');
     expect(placeChecks(doc, MD).some((p) => p.path === `stages[0].steps[${weigh}]`)).toBe(false);

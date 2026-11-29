@@ -392,10 +392,12 @@ export const sealCheck: Block = {
 };
 
 // 15, version 2 (owner, 17 Nov 2026, demo finding F19): the capping machine, pulled from the Logbook. Version 1 stays
-// for the recorded batches.
+// for the recorded batches. End-to-end run 29 Nov 2026: an ampoule line has no capper (its filler seals the tips), so
+// the machine that closes the units is offered: a capper or crimper for vials, the ampoule filling and sealing machine
+// (or a port heat-sealer) for the others.
 export const sealCheck2: Block = {
   ...sealCheck, version: 2,
-  fields: [{ name: 'capper', label: 'Capping machine', kind: 'machine', types: ['capping', 'crimper'] }, ...sealCheck.fields],
+  fields: [{ name: 'capper', label: 'Capping or sealing machine', kind: 'machine', types: ['capping', 'crimper', 'sealing'] }, ...sealCheck.fields],
 };
 
 // 14b. Fill a sterile powder (owner, 17 Nov 2026), as fill: the auger or vacuum-drum powder filler, the net powder of

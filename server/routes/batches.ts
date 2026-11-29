@@ -19,7 +19,7 @@ import { blocking, masterChecks } from '../../shared/master/checks.js';
 import type { MasterDoc } from '../../shared/master/schema.js';
 import { Dec } from '../../shared/templates/index.js';
 import {
-  ACTIONS, BATCH_ACTIONS, NOTE_ACTIONS, NOTE_EVENTS, CERTIFICATE, DEVIATION_DONE, deviationStatusWords, LINK_OF, MATERIAL_USE, batchRefusal, filedKey, inLotUnit, issuedLots, bulkLeft, returnProblems, returnsOf, usedQuantity, usesOfLot, stepLabel, stepPlace, stepTitle, handFields, isHand, batchView, doneProblems, evaluate, lateItems, openSteps, parseKey, readValue, refusal, review, stepFields, stepNeeds, timers,
+  ACTIONS, BATCH_ACTIONS, NOTE_ACTIONS, NOTE_EVENTS, CERTIFICATE, DEVIATION_DONE, deviationStatusWords, LINK_OF, MATERIAL_USE, batchRefusal, filedKey, inLotUnit, issuedLots, bulkLeft, returnProblems, returnsOf, usedQuantity, usesOfLot, stepLabel, stepPlace, stepTitle, handFields, isHand, batchView, doneProblems, limitedMissing, evaluate, lateItems, openSteps, parseKey, readValue, refusal, review, stepFields, stepNeeds, timers,
   trainingCheck, emText, undoRefusal, coaText, resultText, inProcessText, isPick, keyId, labRequestId, labTests, ipcCodes, currentValues, endsTheRounds, requestRound, type Training,
   type Action, type BatchAction, type BatchEvent, type BulkIssue, type DeviationStatus, type LinkState, type Source, type StageView, type Stored, type StepEvent, type StepKey, type StepView, type Timer, type Value,
 } from '../../shared/engine/index.js';
@@ -248,10 +248,9 @@ async function readValues(app: FastifyInstance, tx: Tx, doc: MasterDoc, key: Ste
       const rooms = await app.master.rooms();
       const item = f.kind === 'machine' ? usableItem(await app.master.equipment(), String(x), 'machine') : usableItem(rooms, String(x), 'room');
       const type = 'type' in item ? item.type : item.area;
-      // A8: a balance within its range for the quantity this step weighs.
-      // Taken from MMS: the balance's range for the largest weighing MMS made on it (one container), not the whole target.
-      const most = fromMms && isBalance(f) ? fromMms.balances.find((b) => b.code.toLowerCase() === item.code.toLowerCase()) : undefined;
-      const no = 'type' in item ? machineRefusal(stage, f, item, rooms, dispensingRooms(doc, rooms), isBalance(f) ? (most ? { value: most.most, unit: most.unit } : weighTarget(doc, key, current.results)) : undefined) : roomRefusal(stage, item);
+      // A8: a balance within its range for the quantity this step weighs. Taken from MMS: not checked again, MMS weighed
+      // within its booth's capacity and minimum weight (end-to-end run 29 Nov 2026; server/dispense.ts takeFromMms).
+      const no = 'type' in item ? machineRefusal(stage, f, item, rooms, dispensingRooms(doc, rooms), isBalance(f) && !fromMms ? weighTarget(doc, key, current.results) : undefined) : roomRefusal(stage, item);
       if (no) { problems.push(no); continue; }
       // The area of the room it stands in, so a later stage that runs in that area keeps it in use by the batch (equipment_use_v1).
       const room = 'room' in item ? item.room : item.code;
@@ -945,6 +944,12 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
           const no = refusal(action, context(l.doc, v, user, l.events));
           if (no) throw new StepError(no.status, no.error, [no.message]);
           if (action === 'done') { const p = doneProblems(l.doc, v, l.now); if (p.length) throw new StepError(409, 'not_ready', p); }
+          // End-to-end run 29 Nov 2026: a step signed with a value the master gives limits left empty is not checked, nor
+          // its QA hold released: it is sent back to record the value.
+          if (action === 'check' || action === 'release-hold') {
+            const m = limitedMissing(l.doc, v);
+            if (m.length) throw new StepError(409, 'not_ready', m.map((x) => `${x} is not recorded: the master sets its limits. Send the step back to record it.`));
+          }
           if (signer && b.contentHash !== stepHash(id, v)) throw new StepError(409, 'content_changed', ['The step changed since you opened it.']);
           let payload: Record<string, unknown> = {};
           const uses: number[] = [];

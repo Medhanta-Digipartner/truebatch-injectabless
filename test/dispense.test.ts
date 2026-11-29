@@ -127,7 +127,8 @@ function seedMaster(a: TestApp) {
   a.master.products_.push({ ...item(PRD, 'PRD-001', 'Examplol 100 mg/mL injection'), strength: '100 mg', dosageForm: 'tablet' });
   for (const l of master().formula) a.master.materials_.push({ ...item(l.materialItemId, l.code, l.name), category: null, unit: 'kg' });
   a.master.equipment_.push({ ...item('eq-bal', 'BAL-01', 'Balance 60 kg'), kind: 'instrument', type: 'balance', room: 'DSP-01' },
-    { ...item('eq-bal2', 'BAL-02', 'Balance 60 kg'), kind: 'instrument', type: 'balance', room: 'GRN-01' });
+    { ...item('eq-bal2', 'BAL-02', 'Balance 60 kg'), kind: 'instrument', type: 'balance', room: 'GRN-01' },
+    { ...item('eq-bal3', 'BAL-03', 'Platform balance 300 kg'), kind: 'instrument', type: 'balance', room: 'DSP-01' });
 }
 
 beforeAll(async () => {
@@ -147,7 +148,7 @@ beforeAll(async () => {
       create table ${LB}.equipment_status_v1 (master_id text, code text, kind text, state text, fit_for_use boolean, blockers text[], warnings text[], in_use_batch text,
         cleaned_at timestamptz, cleaned_by text, checked_at timestamptz default now(), read_at timestamptz default now(), data_as_of timestamptz default now());
       insert into ${LB}.equipment_status_v1 (master_id, code, kind, state, fit_for_use, blockers, warnings) values
-        ('eq-bal', 'BAL-01', 'instrument', 'clean', true, '{}', '{}'), ('eq-bal2', 'BAL-02', 'instrument', 'clean', true, '{}', '{}');
+        ('eq-bal', 'BAL-01', 'instrument', 'clean', true, '{}', '{}'), ('eq-bal2', 'BAL-02', 'instrument', 'clean', true, '{}', '{}'), ('eq-bal3', 'BAL-03', 'instrument', 'clean', true, '{}', '{}');
       insert into ${MMS}.lot_v1 (lot_number, kind, material_master_id, material_code, status, expiry_date, qc_report_ref) values
         ('PVP-1', 'material', '${PVP}', 'MAT-003', 'approved', '2099-01-31', 'QC-26-301'), ('PVP-2', 'material', '${PVP}', 'MAT-003', 'approved', '2099-01-31', 'QC-26-302'),
         ('API-OK', 'material', 'mat-api', 'MAT-001', 'approved', '2099-01-31', 'QC-26-101'), ('API-2', 'material', 'mat-api', 'MAT-001', 'approved', '2099-01-31', 'QC-26-102');
@@ -305,6 +306,20 @@ describe('the weighing step takes MMS\'s weighings (link on)', () => {
     // material_use_v1 counts the weighing once, as before (the lot and the net).
     const use = await t.owner.unsafe<{ lot_number: string; quantity: string }[]>(`select lot_number, quantity::text from ${t.schema}_report.material_use_v1 where batch_number = $1`, [b.batchNo]);
     expect(use).toEqual([{ lot_number: 'PVP-1', quantity: '1' }]);
+  });
+
+  // End-to-end run 29 Nov 2026: TrueBatch refused a weighing MMS had accepted, on a range guessed from the balance's name
+  // ("BAL-201-02 weighs at most 0.01 g"), and the line could never be taken. MMS weighs within its booth's capacity
+  // and minimum weight: the range is not checked again (its type and room still are).
+  it('"Take from MMS": a weighing MMS accepted is not refused again on the balance\'s range (MMS\'s booth capacity applies)', async () => {
+    const b = await issue();
+    await act(b.id, '0.1.0.1', 'start');
+    // 1 kg on a 300 kg platform balance: below 0.5 % of its capacity by its name, but MMS's booth took it.
+    await weigh(b.batchNo, 'pvp', `${PVP_ROW(1, '0.700', '0.100', '0.600', 'kg', 'PVP-1', 'BAL-03')}, ${PVP_ROW(2, '0.500', '0.100', '0.400', 'kg', 'PVP-1', 'BAL-03')}`);
+    const r = await take(b.id, '0.1.0.1');
+    expect(r.statusCode, r.body).toBe(200);
+    expect((await stepOf(b.id, '0.1.0.1')).values).toMatchObject({ balance: { code: 'BAL-03' }, gross: { value: '1.2', unit: 'kg' } });
+    // Typed by hand (MMS weighs nothing for the line), the range is still checked: tested in picks.test.ts.
   });
 
   it('a target of the lot: MMS must weigh that lot; out of tolerance (decided by QA in MMS) the step\'s own deviation rule holds, with QA\'s decision in the record', async () => {
