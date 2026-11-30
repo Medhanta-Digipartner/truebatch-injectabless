@@ -23,6 +23,8 @@ const issue = (what: string): StepPlan => ({ block: 'container-issue', key: `iss
   settings: () => ({ expected: { header: 'units' }, enoughLimit: { low: '102.0', unit: '%' } }) });
 const back = (what: string): StepPlan => ({ block: 'container-return', key: `back-${what}`, name: `Count back the ${what}` });
 const VIAL_PARTS = ['vials', 'stoppers', 'seals'];
+// Loop round 2 (1 Dec 2026): the seal check names its closure (a vial's crimp cap; the author changes it for another).
+const sealCheck: StepPlan = { block: 'seal-check', settings: () => ({ closure: 'crimp cap' }) };
 // A vial line's fill checks the stoppers every round (fill, version 2: an ampoule line's master says "Ampoule tips sealed").
 const vialFill: StepPlan = { block: 'fill', settings: () => ({ closedBy: 'Stoppers seated' }) };
 const yieldStep: StepPlan = { block: 'stage-yield', key: 'yield', settings: () => ({ theoretical: { header: 'batchMass' }, yieldLimit: { low: '97.0', high: '100.5', unit: '%' },
@@ -42,7 +44,7 @@ const asepticFill = (between: StepPlan[], o: { fill?: StepPlan[]; close?: StepPl
   // waits for the filling to finish).
   steps: [s('aseptic-ready'), s('interventions'), s('em-filling'), s('transfer-in'), ...(o.fill ?? [vialFill]), ...between,
     // The samples are a QA hold: taken once the units are closed, so capping never waits for QA.
-    ...(o.close ?? [issue('seals'), s('seal-check')]), s('qa-sample', 'sterility', 'Sterility and endotoxin samples'), ...(o.back ?? VIAL_PARTS).map(back), s('unit-reconcile')] });
+    ...(o.close ?? [issue('seals'), sealCheck]), s('qa-sample', 'sterility', 'Sterility and endotoxin samples'), ...(o.back ?? VIAL_PARTS).map(back), s('unit-reconcile')] });
 // Aseptic blow-fill-seal (owner, 17 Nov 2026): the machine forms its containers from plastic granules issued by weight
 // from an MMS lot (the container issue in kg, as Packing issues a material by weight) and weighed back at the end; it
 // closes them itself (no stoppers or seals) and the leak test is in inspection.
@@ -80,7 +82,7 @@ const SKELETONS: { id: string; route?: Route; name: string; text: string; stages
   {
     id: 'liquid-terminal', route: 'terminal', name: 'Liquid in vials or ampoules, terminally sterilised',
     text: 'Compounding, clarifying filtration, filling and closing, autoclave loads with the sterility samples, leak test and inspection.',
-    stages: [compounding(), components, ...terminal('Filling', [s('fill'), issue('seals'), s('seal-check')], ['compounding', 'components'], VIAL_PARTS.map(back), ['Aseptic filling', 'Capping']), inspection([s('leak-test-100')])],
+    stages: [compounding(), components, ...terminal('Filling', [s('fill'), issue('seals'), sealCheck], ['compounding', 'components'], VIAL_PARTS.map(back), ['Aseptic filling', 'Capping']), inspection([s('leak-test-100')])],
   },
   {
     id: 'bag-terminal', route: 'terminal', name: 'Bags or bottles (large volume), form-fill-seal, terminally sterilised',
@@ -102,7 +104,7 @@ const SKELETONS: { id: string; route?: Route; name: string; text: string; stages
   {
     id: 'syringe-aseptic', route: 'aseptic', name: 'Prefilled syringes or cartridges, aseptic',
     text: 'Compounding and sterile filtration, ready-to-use tubs into grade A, filling and plunger placement, the plunger check, inspection.',
-    stages: [compounding(filtrationSteps), asepticFill([s('plunger-check')], { fill: [issue('syringes'), issue('plungers'), s('rtu-tubs'), s('fill')], close: [], uses: ['compounding'], back: ['syringes', 'plungers'], rooms: ['Aseptic filling'] }),
+    stages: [compounding(filtrationSteps), asepticFill([s('plunger-check')], { fill: [issue('syringes'), issue('plungers'), s('rtu-tubs'), { block: 'fill', settings: () => ({ closedBy: 'Plunger stoppers placed' }) }], close: [], uses: ['compounding'], back: ['syringes', 'plungers'], rooms: ['Aseptic filling'] }),
       resultsLater('filling/fill'), inspection([s('leak-test-100')])],
   },
   {
@@ -166,6 +168,18 @@ export function skeletonStages(id: string, h: Header, rooms: readonly MdRoom[] =
 }
 
 /**
+ * Loop round 2 (1 Dec 2026): a stage that unloads a freeze-dryer (lyo-unload, version 2) and caps (seal check) limits the
+ * time from the end of unloading to the end of capping (24 h to start with; the author sets the validated time).
+ */
+export function skeletonTimeLimits(stages: readonly Stage[]): NonNullable<MasterDoc['timeLimits']> {
+  return stages.flatMap((st) => {
+    const unload = st.steps.find((t) => t.block.id === 'lyo-unload' && t.block.version >= 2);
+    const cap = st.steps.find((t) => t.block.id === 'seal-check');
+    return unload && cap ? [{ key: 'unload-to-capping', name: 'Unloading to capping', from: { step: `${st.key}/${unload.key}`, at: 'end' as const }, to: { step: `${st.key}/${cap.key}`, at: 'end' as const }, hours: 24 }] : [];
+  });
+}
+
+/**
  * Adds a weighing for each excipient of the formula that no step weighs yet (run 3, H6: a starting master weighs the drug
  * substance; the demo's liquid masters weigh every excipient after it), as withMaterialSteps adds the packing materials'
  * steps: each a copy of the master's first weighing, its target the excipient, placed after the last weighing of that stage.
@@ -205,6 +219,9 @@ const packStep = (block: string, key?: string, settings: Record<string, SettingV
 };
 const issueStep = (m: Pack['materials'][number]) => packStep('pack-material-issue', `issue-${m.key}`, { material: { formula: m.key }, unit: m.unit });
 const reconcileStep = (m: Pack['materials'][number]) => packStep('printed-reconciliation', `reconcile-${m.key}`, { material: { formula: m.key }, unit: m.unit, issued: { ref: `issue/issue-${m.key}/issued` } });
+// Loop round 2 (1 Dec 2026): a material that is not printed is counted back at the end.
+const returnStep = (m: Pack['materials'][number]) => packStep('pack-material-return', `return-${m.key}`, { material: { formula: m.key }, unit: m.unit, issued: { ref: `issue/issue-${m.key}/issued` } });
+const endStep = (m: Pack['materials'][number]) => (m.printed ? reconcileStep(m) : returnStep(m));
 const packStage = (key: string, name: string, role: string, steps: Step[], roomTypes: string[] = []): Stage => ({ key, name, kind: 'normal', roomTypes, machineTypes: [], role, uses: [], steps });
 
 /** The area injectables are packed in (master data's area name): the sterile packing hall, never a tablet packing room. */
@@ -222,7 +239,7 @@ export function packingStages(pack: Pack): Stage[] {
       packStep('online-inspection', 'inspection'), packStep('carton-check', 'cartons'), ...(serial ? [packStep('serial-sample', 'serial-sample')] : [])], [PACK_AREA]),
     packStage('end', 'Reconciliation and line clearance', 'Packing supervisor', [
       packStep('finished-goods', 'finished', { yieldLimit: { low: '98.0', high: '100.5', unit: '%' }, accountabilityLimit: { low: '99.5', high: '100.5', unit: '%' } }),
-      ...pack.materials.filter((m) => m.printed).map(reconcileStep),
+      ...pack.materials.map(endStep),
       ...(serial ? [packStep('serial-reconciliation', 'serial-reconciliation', { received: { ref: 'packing/serials/received' } })] : []),
       packStep('destruction'), packStep('pack-clearance-after', 'clearance-after')], [PACK_AREA]),
   ];
@@ -230,7 +247,7 @@ export function packingStages(pack: Pack): Stage[] {
 
 /** A packing material's new unit, also on its issue and reconciliation steps (their quantities are in it). */
 export function withMaterialUnit(doc: MasterDoc, key: string, unit: string): MasterDoc {
-  const mine = (t: Step) => ['pack-material-issue', 'printed-reconciliation'].includes(t.block.id) && (t.settings.material as { formula?: string } | undefined)?.formula === key;
+  const mine = (t: Step) => ['pack-material-issue', 'printed-reconciliation', 'pack-material-return'].includes(t.block.id) && (t.settings.material as { formula?: string } | undefined)?.formula === key;
   return { ...doc, pack: { ...doc.pack!, materials: doc.pack!.materials.map((m) => (m.key === key ? { ...m, unit: unit as typeof m.unit } : m)) },
     stages: doc.stages.map((s) => ({ ...s, steps: s.steps.map((t) => (mine(t) ? { ...t, settings: { ...t.settings, unit } } : t)) })) };
 }
@@ -243,7 +260,7 @@ export function withMaterialSteps(doc: MasterDoc): MasterDoc {
   if (!p || !first || !last) return doc;
   const names = (s: Stage, block: string) => s.steps.filter((t) => t.block.id === block).map((t) => (t.settings.material as { formula?: string } | undefined)?.formula);
   const issue = p.materials.filter((m) => !names(first, 'pack-material-issue').includes(m.key)).map(issueStep);
-  const recon = p.materials.filter((m) => m.printed && !names(last, 'printed-reconciliation').includes(m.key)).map(reconcileStep);
+  const recon = p.materials.filter((m) => !names(last, m.printed ? 'printed-reconciliation' : 'pack-material-return').includes(m.key)).map(endStep);
   const at = Math.max(0, last.steps.findIndex((t) => t.block.id === 'destruction' || t.block.id === 'pack-clearance-after'));
   const stages = doc.stages.map((s) => ({ ...s, steps: [...s.steps] }));
   stages[0]!.steps.push(...issue);

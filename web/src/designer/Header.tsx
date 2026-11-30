@@ -6,7 +6,7 @@ import { createMaster, getVersion, STATE_LABEL, type MasterData, type MasterRow,
 import { CLAIM_PER, masterSchema, type MasterDoc } from '../../../shared/master/schema.js';
 import { headerValue } from '../../../shared/engine/values.js';
 import { ownProducts, scaleDoc } from './model.js';
-import { defaultDispensingRooms, packingStages, PACKING_SKELETON, skeletonList, skeletonStages } from './skeletons.js';
+import { defaultDispensingRooms, packingStages, PACKING_SKELETON, skeletonList, skeletonStages, skeletonTimeLimits } from './skeletons.js';
 import { NEW_PACK, PackFields } from './Pack.js';
 import { product as app } from '../product.js';
 import { ChipSet, Decimal, Picker } from './ui.js';
@@ -113,6 +113,7 @@ export function NewMaster({ md, masters, copyOf, onCreated, onCancel }: {
     let doc: MasterDoc = { header, formula: [], stages: [], ...(pack ? { pack } : {}) };
     if (start.kind === 'skeleton' && !skeletons.some((k) => k.id === start.id)) return setError('Choose a starting master for this route.');
     if (start.kind === 'skeleton') doc.stages = pack ? packingStages(pack) : skeletonStages(start.id, header, md.rooms, { limsLinked });
+    if (start.kind === 'skeleton' && !pack && skeletonTimeLimits(doc.stages).length) doc.timeLimits = skeletonTimeLimits(doc.stages);
     if (start.kind === 'copy' && source) doc = { ...scaleDoc(source, header.batchSize), header: { ...header, batchUnit: source.header.batchUnit }, ...(pack ? { pack } : {}) };
     const parsed = masterSchema.safeParse(doc);
     if (!header.productItemId) return setError('Pick the product.');

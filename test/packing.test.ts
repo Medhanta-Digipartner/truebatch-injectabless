@@ -122,6 +122,15 @@ describe('the packing master (TI-P1 to TI-P9)', () => {
     expect(errors(inEnd, 'TI-P6')).toEqual(['Carton and leaflet check runs alongside the line: put it in a stage before the finished goods']);
   });
 
+  it('TI-P6 loop round 2 (1 Dec 2026): a material that is not printed is counted back, so MMS books only what was used', () => {
+    expect(errors(packing(), 'TI-P6')).toEqual([]);
+    const d = packing();
+    const noBack = { ...d, stages: d.stages.map((s) => ({ ...s, steps: s.steps.filter((t) => t.key !== 'return-tray') })) };
+    expect(errors(noBack, 'TI-P6')).toEqual(['Vial tray has no count-back step: what is left unused goes back to stores, so MMS books only what was used']);
+    const back = where(packing(), 'pack-material-return');
+    expect(back.st.settings).toMatchObject({ material: { formula: 'tray' }, unit: 'units', issued: { ref: 'issue/issue-tray/issued' } });
+  });
+
   it('TI-P9 a pack for India domestic carries its MRP; an export pack may have none', () => {
     expect(errors(packing({ mrp: undefined }), 'TI-P9')).toEqual(['A pack for India domestic needs its MRP: it is printed on the pack and checked']);
     expect(errors(packing({ mrp: undefined, destination: 'Export' }))).toEqual([]);

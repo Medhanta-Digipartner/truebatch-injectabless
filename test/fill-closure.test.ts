@@ -21,7 +21,9 @@ describe('fill, version 2: the closing checked every round is the master step\'s
     expect(label('Stoppers seated')).toBe('Stoppers seated');
     // Loop round 1 (30 Nov 2026, TI260025): a solution is not stirred: the check reads "Units closed".
     expect(block.calcs.find((c) => c.name === 'stopperCheck')?.label).toBe('Units closed');
-    expect(block.settings.find((s) => s.name === 'closedBy')?.options).toEqual(['Stoppers seated', 'Ampoule tips sealed']);
+    expect(block.settings.find((s) => s.name === 'closedBy')?.options).toEqual(['Stoppers seated', 'Ampoule tips sealed', 'Plunger stoppers placed']);
+    // Loop round 2 (1 Dec 2026, TI260028): a syringe line places plunger stoppers.
+    expect(label('Plunger stoppers placed')).toBe('Plunger stoppers placed');
   });
 
   it('loop round 1 (TI260026): the step\'s "not recorded" problem names the field as the master does', () => {

@@ -7,7 +7,7 @@ import { dispensing, workedExample } from '../web/src/designer/example.js';
 import { answerDoc, earlierRefs, fieldChanges, neededKind, qtyText, scaleDoc, stepFrom, toVersion, unitsOf } from '../web/src/designer/model.js';
 import { sentence, sentenceText } from '../web/src/designer/sentences.js';
 import { stepTitle } from '../shared/engine/batch.js';
-import { defaultDispensingRooms, skeletonList, skeletonStages, withWeighSteps } from '../web/src/designer/skeletons.js';
+import { defaultDispensingRooms, skeletonList, skeletonStages, skeletonTimeLimits, withWeighSteps } from '../web/src/designer/skeletons.js';
 import { placeChecks } from '../shared/master/places.js';
 import { tablet, unplaced } from './engine-fixture.js';
 
@@ -85,7 +85,11 @@ describe('master designer', () => {
     for (const route of ['terminal', 'aseptic'] as const) {
       for (const s of skeletonList(route)) {
         const h = header(route);
-        const doc = masterSchema.parse({ header: h, formula: [], stages: skeletonStages(s.id, h) });
+        const stages = skeletonStages(s.id, h);
+        // Loop round 2: a freeze-dried master starts with its "Unloading to capping" time limit (Header.tsx).
+        const limits = skeletonTimeLimits(stages);
+        const doc = masterSchema.parse({ header: h, formula: [], stages, ...(limits.length ? { timeLimits: limits } : {}) });
+        if (s.id === 'lyo-aseptic') expect(limits.map((l) => [l.name, l.from, l.to, l.hours])).toEqual([['Unloading to capping', { step: 'filling/lyo-unload', at: 'end' }, { step: 'filling/seal-check', at: 'end' }, 24]]);
         // TI-10: a stage worked in a room starts with line clearance; every step is a block of the library.
         expect(doc.stages.every((st) => !st.roomTypes.length || st.steps[0]!.block.id === 'line-clearance'), s.id).toBe(true);
         expect(doc.stages.every((st) => st.steps.every((t) => findBlock(t.block))), s.id).toBe(true);
@@ -110,7 +114,7 @@ describe('master designer', () => {
     expect(named('syringe-aseptic', 'container-issue')).toEqual(['', 'Issue the syringes, Issue the plungers', '', '']);
     expect(named('syringe-aseptic', 'container-return')).toEqual(['', 'Count back the syringes, Count back the plungers', '', '']);
     expect(lyo.flatMap((s) => s.steps).filter((t) => ['aseptic-ready', 'seal-check', 'container-issue'].includes(t.block.id)).map((t) => `${t.block.id} ${t.block.version}`))
-      .toEqual(['container-issue 3', 'container-issue 3', 'aseptic-ready 4', 'container-issue 3', 'seal-check 2']);
+      .toEqual(['container-issue 3', 'container-issue 3', 'aseptic-ready 4', 'container-issue 3', 'seal-check 3']);
     expect(lyo[1]!.steps.find((t) => t.key === 'issue-vials')).toMatchObject({ name: 'Issue the vials', checker: true,
       settings: { expected: { header: 'units' }, enoughLimit: { low: '102.0', unit: '%' }, unit: 'units' } });
     expect(lyo[1]!.steps.find((t) => t.key === 'issue-vials')!.settings.material).toBeUndefined();
@@ -181,7 +185,7 @@ describe('master designer', () => {
     d.stages[0]!.steps[3]!.orderAfter = d.stages[0]!.steps[2]!.key;
     const lines = describeMaster(d).filter((s) => s.key.startsWith('stage:')).flatMap((s) => s.lines.filter((l) => l.key !== 'about'));
     // A later block version is named after the title (round 38).
-    expect(lines.map((l) => /^\d+\. ([^:]+?)(?: \(block version \d+\))?:/.exec(l.text)?.[1])).toEqual(d.stages.flatMap((s) => s.steps.map((t) => stepTitle(d, t))));
+    expect(lines.map((l) => /^\d+\. ([^:]+?(?:: crimp cap)?)(?: \(block version \d+\))?:/.exec(l.text)?.[1])).toEqual(d.stages.flatMap((s) => s.steps.map((t) => stepTitle(d, t))));
     for (const l of lines) for (const t of d.stages.flatMap((s) => s.steps)) expect(l.text, l.key).not.toContain(`(${t.key})`);
     expect(lines.map((l) => l.text).filter((x) => /Order-critical/.test(x)).map((x) => /Order-critical: [^.]*\.[^.]*\./.exec(x)![0]))
       .toEqual([`Order-critical: after step 3. ${stepTitle(d, d.stages[0]!.steps[2]!)}.`]);

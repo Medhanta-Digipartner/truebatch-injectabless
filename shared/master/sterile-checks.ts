@@ -211,6 +211,13 @@ export function sterileChecks(doc: MasterDoc, ask: Ask, refuse: Refuse): void {
   if (fills && !ids.has('leak-test-100') && !ids.has('seal-check') && !ids.has('headspace-gas')) refuse('stages', 'The master closes and checks the containers (seal check or 100 % container-closure test)', 'TI-29');
   if (fills) need('visual-inspect', 'Every filled unit is inspected (100 % visual inspection)', 'TI-30');
   if (ids.has('lyo-cycle') && (!ids.has('lyo-load') || !ids.has('lyo-unload'))) refuse('stages', 'Freeze-drying has its loading and its stoppering and unloading with the cycle', 'TI-31');
+  // Loop round 2 (1 Dec 2026): the unload step (version 2) no longer asks the capping time; the master limits the time from
+  // the end of unloading to the end of capping (a time limit to a capping step: seal check) on the Process screen.
+  for (const x of steps.filter((y) => y.id === 'lyo-unload' && y.t.block.version >= 2)) {
+    const at = `${x.s.key}/${x.t.key ?? ''}`;
+    const capping = (doc.timeLimits ?? []).some((l) => l.from.step === at && l.from.at === 'end' && steps.some((y) => y.id === 'seal-check' && `${y.s.key}/${y.t.key ?? ''}` === l.to.step));
+    if (!capping) refuse(x.path, 'Freeze-drying: set the time limit from the end of unloading to the end of capping (Process screen, time limits: from this step to the seal check)', 'TI-31');
+  }
   const LATER = ['incubated-results', 'incubated-em', 'incubated-lab', 'incubated-bioburden'];
   if (LATER.some((id) => ids.has(id)) && !doc.stages.some((s) => s.startsAfter && s.steps.some((t) => LATER.includes(t.block.id)))) {
     refuse('stages', 'Incubated results (EM, BIs, bioburden) are read in a stage that starts after the step that took the samples', 'TI-26');

@@ -289,10 +289,15 @@ describe('a packing batch from the filled units of a released batch', () => {
     await step('2.1.1.1', { used: '9840', destroyed: '160', returned: '500' });
     // Once the reconciliation is signed, what went back to stores uncoded is no longer used (destroyed material is).
     expect(await usedOf('LABEL-1')).toBe('10000');
-    await step('2.1.2.1', { used: '984', destroyed: '6', returned: '10' });
-    await step('2.1.3.1', { used: '984', destroyed: '0', returned: '16' });
-    await step('2.1.4.1', { what: 'Vial labels 160, cartons 6', method: 'shredded', destroyed: 'yes' });
-    await step('2.1.5.1', { ...line, ...yes('noLeftover', 'coderCleared', 'leftoversDone') });
+    // Loop round 2 (1 Dec 2026): the vial trays (not printed) are counted back; MMS books only what was used.
+    expect(await usedOf('TRAY-1')).toBe('1000');
+    const back = await step('2.1.2.1', { returned: '18' });
+    expect(back.results.used).toMatchObject({ ok: true, value: '982' });
+    expect(await usedOf('TRAY-1')).toBe('982');
+    await step('2.1.3.1', { used: '984', destroyed: '6', returned: '10' });
+    await step('2.1.4.1', { used: '984', destroyed: '0', returned: '16' });
+    await step('2.1.5.1', { what: 'Vial labels 160, cartons 6', method: 'shredded', destroyed: 'yes' });
+    await step('2.1.6.1', { ...line, ...yes('noLeftover', 'coderCleared', 'leftoversDone') });
 
     let b = await get(id, 'sup1');
     expect(b.batch.status).toBe('manufacturing complete');
@@ -369,9 +374,9 @@ describe('a packing batch from the filled units of a released batch', () => {
     const used = await t.owner.unsafe(`select lot_number, material_code, material_master_id, quantity::text, unit, step, status
       from ${t.schema}_report.material_use_v1 where batch_number = $1 order by step`, [batchNo]);
     // A count in master data's unit (nos). A printed material: issued less returned to stores uncoded (cartons 1000 − 10,
-    // leaflets 1000 − 16, vial labels 10500 − 500); the trays, not printed and not reconciled, as issued.
+    // leaflets 1000 − 16, vial labels 10500 − 500); the trays, not printed, less what was counted back (1000 − 18, loop round 2).
     expect(used).toEqual([['CARTON-1', 'PM-103', 'pm-ctn', '990', 'nos', 'issue/issue-carton'], ['LABEL-1', 'PM-101', 'pm-lbl', '10000', 'nos', 'issue/issue-label'],
-      ['LEAFLET-1', 'PM-104', 'pm-lft', '984', 'nos', 'issue/issue-leaflet'], ['TRAY-1', 'PM-102', 'pm-try', '1000', 'nos', 'issue/issue-tray']]
+      ['LEAFLET-1', 'PM-104', 'pm-lft', '984', 'nos', 'issue/issue-leaflet'], ['TRAY-1', 'PM-102', 'pm-try', '982', 'nos', 'issue/issue-tray']]
       .map(([lot_number, material_code, material_master_id, quantity, unit, step]) => ({ lot_number, material_code, material_master_id, quantity, unit, step, status: 'dispensed' })));
     // The app works out the same quantities when it compares a lot with MMS's stock (shared/engine/stock.ts).
     const done = (await loadBatch(t.sql, id))!;

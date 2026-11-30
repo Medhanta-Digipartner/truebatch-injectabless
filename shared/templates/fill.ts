@@ -92,7 +92,10 @@ export function i18Density(i: I18Input): Outcome<I18Extra> {
       const u = unitOf(i.unit ?? (toMass ? 'kg' : 'L'));
       if (u.kind !== (toMass ? 'mass' : 'volume')) refuse(`The result unit must be a ${toMass ? 'mass (kg, g …)' : 'volume (L, mL …)'}; "${u.symbol}" is not`);
       const value = toMass ? to(g(to(q, 'mL').times(to(d, 'g/mL'))), u) : to(mL(to(q, 'g').div(to(d, 'g/mL'))), u);
-      const dp = i.decimals ?? defaultDecimals(u.symbol);
+      // Loop round 2 (1 Dec 2026, TI260028: "0.454 g" here, "the target 0.4536 g" in the fill check): a small result keeps at
+      // least 4 significant figures, as a target is shown everywhere (series.ts centreDecimalsOf).
+      const base = i.decimals ?? defaultDecimals(u.symbol);
+      const dp = !value.isZero() && value.abs().lt(1) ? Math.max(base, 3 - Math.floor(Dec.log10(value.abs()).toNumber())) : base;
       const shown = `${q.text} ${toMass ? '×' : '÷'} ${d.text} = ${show(value, u.symbol, dp)}`;
       return { ok: true, value, unit: u.symbol, shown, ...checkOf(value, u.symbol, i.limit) };
     }

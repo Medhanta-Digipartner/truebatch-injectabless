@@ -306,7 +306,10 @@ export async function pullInProcess(app: FastifyInstance, block: Block, f: Block
  * window) or LIMS is absent or down (typed, marked so).
  */
 export async function batchEm(app: FastifyInstance, doc: MasterDoc, events: readonly StepEvent[], batchNo: string, now: Date, tz: string) {
-  const window = emWindow(doc, events, now);
+  const w = emWindow(doc, events, now);
+  // Loop round 2 (1 Dec 2026): master data's grade of each room, so a grade A or B room without EM holds approval.
+  const grades = w.rooms.length ? await app.master.rooms().then((rs) => Object.fromEntries(w.rooms.map((x) => [x, rs.find((r) => r.code.toLowerCase() === x.toLowerCase())?.grade ?? null])), () => ({})) : {};
+  const window = { ...w, grades };
   if (!window.rooms.length || !window.from || !window.to) return { link: app.links.lims.linked ? 'ok' as LinkState : 'absent' as LinkState, pulled: false, window, rows: [] as EmRow[], problems: [] as string[] };
   const day = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: tz });
   const r = await app.links.lims.em(window.rooms, batchNo, day(window.from), day(window.to));

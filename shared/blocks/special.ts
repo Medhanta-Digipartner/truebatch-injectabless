@@ -267,6 +267,18 @@ export const lyoUnload: Block = {
   ],
 };
 
+// 32b. Stopper and unload, version 2 (loop round 2, 1 Dec 2026, TI260027): the unload step asked "Capping finished at"
+// before the capping steps could run (each step waits for the one before), so the time was typed ahead of capping. The
+// capping time is the capping step's own: the master's time limit "Unloading to capping" runs from the end of this step
+// to the end of the capping step (Process screen, engine change 5). Version 1 stays for the recorded batches.
+export const lyoUnload2: Block = {
+  ...lyoUnload, version: 2,
+  instruction: 'Backfill and stopper as validated, unload, and count the units not stoppered or damaged. Capping follows in its own step, within the master\'s time limit from unloading.',
+  fields: lyoUnload.fields.filter((f) => f.name !== 'cappedAt'),
+  settings: lyoUnload.settings.filter((x) => x.name !== 'cappingLimit'),
+  calcs: lyoUnload.calcs.filter((c) => c.name !== 'toCapping'),
+};
+
 // ---- 4.5 Prefilled syringes and cartridges
 
 // 33. Ready-to-use nested containers in tubs.

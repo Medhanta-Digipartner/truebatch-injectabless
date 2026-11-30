@@ -38,7 +38,7 @@ export function usedQuantity(doc: MasterDoc, st: Step, values: Record<string, Va
   if (!back || !isQ(issued)) return null;
   const rec = st.block.id === 'container-issue' && st.block.version === 1 ? undefined : steps.find((v) => {
     const r = doc.stages[v.key.stage]?.steps[v.key.step];
-    return r?.block.id === back && material(r) === material(st) && done(v);
+    return !!r && back.includes(r.block.id) && material(r) === material(st) && done(v);
   });
   const returned = st.block.id === 'container-issue' && st.block.version === 1 ? values.returned : rec?.values.returned;
   if (!isQ(returned) || returned.unit !== issued.unit) return issued;
@@ -46,7 +46,8 @@ export function usedQuantity(doc: MasterDoc, st: Step, values: Record<string, Va
   return { value: (st.block.id === 'container-issue' ? Dec.max(0, left) : left).toString(), unit: issued.unit };
 }
 // The step that counts back what an issue step issued (its field "returned").
-const BACK: Record<string, string> = { 'container-issue': 'container-return', 'pack-material-issue': 'printed-reconciliation' };
+// Loop round 2 (1 Dec 2026): a packing material that is not printed is counted back in its own step (pack-material-return).
+const BACK: Record<string, string[]> = { 'container-issue': ['container-return'], 'pack-material-issue': ['printed-reconciliation', 'pack-material-return'] };
 
 // The count names material_use_v1 publishes a count in when master data names one (db/migrations/0011).
 const COUNT = ['nos', 'no', 'nos.', 'no.', 'units', 'unit', 'pcs', 'pc', 'pieces', 'each', 'ea', 'numbers'];

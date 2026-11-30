@@ -19,8 +19,11 @@ export interface EmRow {
   takenOn: string | null; sampledAt: string | null; batchNumber: string | null; value: string | null; unit: string | null; limitText: string | null;
   level: string | null; excursionStatus: string | null; deviationNumber: string | null; decision: string | null;
 }
-/** The batch's aseptic rooms and the time its aseptic stages ran (null: not started). */
-export interface EmWindow { rooms: string[]; from: string | null; to: string | null; filling?: boolean }
+/**
+ * The batch's aseptic rooms and the time its aseptic stages ran (null: not started). `grades`: master data's grade of
+ * each room (loop round 2, 1 Dec 2026), when read.
+ */
+export interface EmWindow { rooms: string[]; from: string | null; to: string | null; filling?: boolean; grades?: Record<string, string | null> }
 
 /** Blocks that fill the product into its containers (a terminally sterilised product's EM window, below). */
 export const FILLING_BLOCKS = ['fill', 'fill-suspension', 'powder-fill', 'ffs-run'];
@@ -66,10 +69,27 @@ const excursion = (r: EmRow) => r.level === 'ACTION' || r.level === 'ALERT' || (
 /** An excursion LIMS investigates (a deviation number): any but an alert. */
 const needsDeviation = (r: EmRow) => excursion(r) && r.level !== 'ALERT';
 
-/** Why QC approval waits on the batch's EM in LIMS, in plain words (none: it may be signed). */
+/** A room's grade as master data or QLIMS gives it ("B", "Grade B"): the letter, upper case; null when none is known. */
+const gradeOf = (room: string, rows: readonly EmRow[], w: EmWindow): string | null => {
+  const g = w.grades?.[room] ?? rows.find((r) => same(r.roomCode, room) && r.grade)?.grade ?? null;
+  const m = g ? /^(?:grade\s*)?([A-D])\b/i.exec(g.trim()) : null;
+  return m ? m[1]!.toUpperCase() : null;
+};
+/** The rooms of the window with no EM sample of the batch. */
+const unsampled = (rows: readonly EmRow[], w: EmWindow) => w.rooms.filter((x) => !rows.some((r) => same(r.roomCode, x)));
+
+/**
+ * Why QC approval waits on the batch's EM in LIMS, in plain words (none: it may be signed). Loop round 2 (1 Dec 2026,
+ * TI260027: RM-209, the grade B lyophiliser loading room, had no EM sample and approval passed on the samples of the
+ * other rooms): every grade A or B room the batch used must have EM samples in its window.
+ */
 export function emProblems(rows: readonly EmRow[], w: EmWindow): string[] {
   if (!rows.length) return [`QLIMS has no EM samples of ${w.rooms.join(', ') || (w.filling ? 'the filling rooms' : 'the aseptic rooms')} for this batch yet: QC approval waits for them.`];
   const out: string[] = [];
+  for (const room of unsampled(rows, w)) {
+    const g = gradeOf(room, rows, w);
+    if (g === 'A' || g === 'B') out.push(`QLIMS has no EM sample of ${room} (grade ${g}) for this batch: the batch used the room, so QC approval waits for its samples (add the room to the EM plan in QLIMS if it is missing).`);
+  }
   for (const r of rows) {
     if (!r.decision) out.push(`EM sample ${r.sampleNumber} (${where(r)}) is not decided in QLIMS yet.`);
     else if (needsDeviation(r) && !r.deviationNumber) out.push(`EM sample ${r.sampleNumber} (${where(r)}): the ${r.level ? `${r.level.toLowerCase()} ` : ''}excursion has no deviation number in QLIMS.`);
@@ -77,9 +97,16 @@ export function emProblems(rows: readonly EmRow[], w: EmWindow): string[] {
   return out;
 }
 
-/** The EM QC reviewed, in words, for the record and the PDF. */
+/**
+ * The EM QC reviewed, in words, for the record and the PDF: the rooms the samples are of, and (loop round 2) the rooms
+ * the batch used that have none, so the record never says a room was covered when it was not.
+ */
 export function emText(rows: readonly EmRow[], w: EmWindow): string {
   const ex = rows.filter(excursion);
-  return `EM from QLIMS: ${rows.length} sample${rows.length === 1 ? '' : 's'} of ${w.rooms.join(', ')}; `
+  const none = unsampled(rows, w);
+  const of = w.rooms.filter((x) => !none.includes(x));
+  const extra = [...new Set(rows.map((r) => r.roomCode ?? '').filter((x) => x && !w.rooms.some((y) => same(x, y))))];
+  return `EM from QLIMS: ${rows.length} sample${rows.length === 1 ? '' : 's'} of ${[...of, ...extra].join(', ') || 'no room'}; `
+    + (none.length ? `no sample of ${none.map((x) => { const g = gradeOf(x, rows, w); return g ? `${x} (grade ${g})` : x; }).join(', ')}; ` : '')
     + (ex.length ? `${ex.length} excursion${ex.length === 1 ? '' : 's'}: ${ex.map((r) => `${r.sampleNumber} ${(r.level ?? '').toLowerCase()} ${r.value ?? ''}${r.unit ? ` ${r.unit}` : ''}${r.deviationNumber ? ` (${r.deviationNumber})` : ''}`).join(', ')}` : 'no excursion');
 }

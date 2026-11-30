@@ -28,6 +28,7 @@ import { onlineInspection } from './online-inspection.js';
 import { packClearance } from './pack-clearance.js';
 import { packClearanceAfter } from './pack-clearance-after.js';
 import { packMaterialIssue } from './pack-material-issue.js';
+import { packMaterialReturn } from './pack-material-return.js';
 import { printedReconciliation } from './printed-reconciliation.js';
 import { serialReceived } from './serial-received.js';
 import { serialReconciliation } from './serial-reconciliation.js';
@@ -49,7 +50,7 @@ export const BLOCKS: readonly Block[] = [
   deviceAssembly,
   // TrueBatch Injectables Packing, in the order of a packing record (forming and leak test: a blister pack only).
   bulkIssue, packMaterialIssue, packClearance, lineSetup, visionChallenge, serialReceived, codingCheck, formingCheck, leakTest, onlineInspection,
-  cartonCheck, serialSample, finishedGoods, printedReconciliation, serialReconciliation, destruction, packClearanceAfter,
+  cartonCheck, serialSample, finishedGoods, printedReconciliation, packMaterialReturn, serialReconciliation, destruction, packClearanceAfter,
 ];
 // The blocks either product's masters may use besides its own.
 export const GENERAL_BLOCKS = ['check', 'qa-sample'];

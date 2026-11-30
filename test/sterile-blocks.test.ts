@@ -178,7 +178,7 @@ describe('the sterile blocks of the injectables library', () => {
     expect(findBlock({ id: 'aseptic-ready', version: 1 })!.fields.some((f) => f.kind === 'machine')).toBe(false);
     expect(findBlock({ id: 'seal-check', version: 1 })!.fields.some((f) => f.kind === 'machine')).toBe(false);
     expect(LIBRARY.filter((b) => ['aseptic-ready', 'seal-check', 'container-issue'].includes(b.id)).map((b) => `${b.id} ${b.version}`))
-      .toEqual(['seal-check 2', 'aseptic-ready 4', 'container-issue 3']);
+      .toEqual(['seal-check 3', 'aseptic-ready 4', 'container-issue 3']);
     expect(LIBRARY.find((b) => b.id === 'container-return')!.version).toBe(2);
   });
 

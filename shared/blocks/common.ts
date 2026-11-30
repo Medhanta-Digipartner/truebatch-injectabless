@@ -381,7 +381,8 @@ export const fill2: Block = {
   ...fill, version: 2,
   instruction: 'At each round weigh one filled unit from every needle, check that the units are closed (and the stirring of a suspension), and read the counter.',
   fields: fill.fields.map((f) => (f.name === 'stoppers' ? { ...f, labelFrom: 'closedBy' } : f)),
-  settings: [{ name: 'closedBy', label: 'Closing checked every round', kind: 'text', options: ['Stoppers seated', 'Ampoule tips sealed'] }, ...fill.settings],
+  // Loop round 2 (1 Dec 2026, TI260028): a syringe or cartridge line places plunger stoppers.
+  settings: [{ name: 'closedBy', label: 'Closing checked every round', kind: 'text', options: ['Stoppers seated', 'Ampoule tips sealed', 'Plunger stoppers placed'] }, ...fill.settings],
   // Loop round 1 (30 Nov 2026, TI260025): a solution is not stirred (a suspension has its own block): the check reads "Units closed".
   calcs: fill.calcs.map((c) => (c.name === 'stopperCheck' ? observe('stopperCheck', 'Units closed', ['stoppers', 'stirring?']) : c)),
 };
@@ -410,6 +411,20 @@ export const sealCheck: Block = {
 export const sealCheck2: Block = {
   ...sealCheck, version: 2,
   fields: [{ name: 'capper', label: 'Capping or sealing machine', kind: 'machine', types: ['capping', 'crimper', 'sealing'] }, ...sealCheck.fields],
+};
+
+// 15, version 3 (loop round 2, 1 Dec 2026: "Units checked: 0" was accepted and the closure was picked by hand at each
+// round): the closure is the master's (a setting, named with the step, never picked), and each round checks at least
+// 1 unit, or the master's number per round; fewer is refused before the round is signed (C2). Versions 1 and 2 stay for
+// the recorded batches.
+export const sealCheck3: Block = {
+  ...sealCheck2, version: 3,
+  instruction: 'At each round check the units shown for the closure the master names; record defects and, where the master asks, seal force or removal torque.',
+  fields: sealCheck2.fields.filter((f) => f.name !== 'closure'),
+  settings: [{ name: 'closure', label: 'Closure', kind: 'text', options: sealCheck.fields.find((f) => f.name === 'closure')!.options! },
+    { name: 'sample', label: 'Units checked per round (at least; 1 when not set)', kind: 'number', optional: true }, ...sealCheck2.settings],
+  calcs: [{ name: 'checkedCount', label: 'Units checked', template: 'C2', args: { readings: '$checked', mode: 'at least', required: '$sample?', noun: 'units checked', refuseShort: true } },
+    ...sealCheck2.calcs],
 };
 
 // 14b. Fill a sterile powder (owner, 17 Nov 2026), as fill: the auger or vacuum-drum powder filler, the net powder of
