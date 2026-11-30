@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { pdfJson } from './helpers.js';
 import {
   batchRefusal, batchView, cutShort, evaluate, notYetText, openSteps, review,
   type BatchAction, type BatchEvent, type BatchEventKind, type StepEvent,
@@ -272,7 +273,7 @@ describe('the review list for QA', () => {
     const r3 = steps3.find((v) => v.id === '0.1.0.3');
     expect(r3 && ['waiting', 'open'].includes(r3.state)).toBe(true);
     expect(steps3.filter((v) => v.id !== '0.1.0.3').map((v) => [v.id, cutShort(true, v, steps3)])).toEqual([['0.1.0.1', false], ['0.1.0.2', true]]);
-    const record = (batchEvents: BatchEvent[]) => JSON.stringify(batchRecordDoc({ batch: { id: 1, batchNo: 'TI260099', masterVersionId: 1, issuedBy: 1, issuedAt: at(0) }, doc: d,
+    const record = (batchEvents: BatchEvent[]) => pdfJson(batchRecordDoc({ batch: { id: 1, batchNo: 'TI260099', masterVersionId: 1, issuedBy: 1, issuedAt: at(0) }, doc: d,
       events: events.map((e) => ({ ...e, personName: 'RAMESH' })), batchEvents: batchEvents.map((b) => ({ ...b, personName: 'MEERA' })), now: at(1000), versionNo: 1, issuedByName: 'SUPER', signatures: [] }, 'QA'));
     const ended = record([be('rejected', { terminated: true, reason: 'The filling line broke down' })]);
     expect(ended.match(/pH = 9: not reached in this round; the next round followed/g)).toHaveLength(1);

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { pdfJson } from './helpers.js';
 import { connect, type Sql } from '../server/db.js';
 import { links, namesProduct, type Links } from '../server/links.js';
 import { findBlock } from '../shared/blocks/index.js';
@@ -1037,7 +1038,7 @@ describe('gap 6: the deviation number DIVE gave a note written without one (owne
       .toMatchObject({ problems: ['The status of DEV-2026-0040 comes from the DIVE system (now waiting for classification): it is closed there.'] });
     // The batch record names it.
     const l = (await loadBatch(t.sql, b.id))!;
-    const pdf = JSON.stringify(batchRecordDoc({ ...await recordInput(t.sql, l), deviationsRead: (await deviationsRead(t.app, l)).read }, 'QA'));
+    const pdf = pdfJson(batchRecordDoc({ ...await recordInput(t.sql, l), deviationsRead: (await deviationsRead(t.app, l)).read }, 'QA'));
     expect(pdf).toContain('"DEV-2026-0040 (filed in DIVE from this note)"');
     expect(pdf).toContain('deviation DEV-2026-0040 (filed in DIVE from this note) · waiting for classification (DIVE): Stirrer stopped for 2 minutes');
     expect(pdf).toContain('OPEN: waiting for classification in the DIVE system');
@@ -1102,7 +1103,7 @@ describe('gap 6: the deviation number DIVE gave a note written without one (owne
   it('the batch record PDF shows the number and status on the step where the note was written, and a typed number as typed by hand', async () => {
     const l = (await loadBatch(t.sql, b.id))!;
     const note = l.events.find((e) => e.kind === 'note' && !e.payload.reference)!;
-    const pdf = JSON.stringify(batchRecordDoc({ ...await recordInput(t.sql, l), deviationsRead: new Map([[filedKey(note.id), { status: 'capa', closedAt: null, number: 'DEV-2026-0040' }]]) }, 'QA'));
+    const pdf = pdfJson(batchRecordDoc({ ...await recordInput(t.sql, l), deviationsRead: new Map([[filedKey(note.id), { status: 'capa', closedAt: null, number: 'DEV-2026-0040' }]]) }, 'QA'));
     expect(pdf).toContain('deviation DEV-2026-0040 (filed in DIVE from this note) · waiting for its CAPA (DIVE): Stirrer stopped for 2 minutes');
     expect(pdf).toContain('deviation DEV-PAPER-9 (typed by hand) · open: Second stop');
     expect(pdf).toContain('OPEN: waiting for its CAPA in the DIVE system');

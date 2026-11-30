@@ -2,6 +2,7 @@ import { plantDate } from '../shared/plant-time.js';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { pdfJson } from './helpers.js';
 import { connect, type Sql } from '../server/db.js';
 import { links } from '../server/links.js';
 import { batchRecordDoc } from '../server/batch-record.js';
@@ -202,7 +203,7 @@ describe('a packing batch from the filled units of a released batch', () => {
     const b = await get(id, 'qa1');
     expect(b.batch.actions).toEqual(['terminate']);
     // In production the packing record says what is still to come.
-    const live = JSON.stringify(batchRecordDoc(await recordInput(t.sql, (await loadBatch(t.sql, id))!), 'QA1'));
+    const live = pdfJson(batchRecordDoc(await recordInput(t.sql, (await loadBatch(t.sql, id))!), 'QA1'));
     for (const text of ['not reconciled yet', '"not started"']) expect(live).toContain(text);
     // The window asks, per lot issued, what went back to stores unused: up to what was issued, in the published unit.
     // The filled units issued come first: what went back of them can be issued to another packing batch (bulkLeft).
@@ -223,7 +224,7 @@ describe('a packing batch from the filled units of a released batch', () => {
     expect(used).toEqual([{ lot_number: 'LABEL-9', quantity: '4950', unit: 'nos' }, { lot_number: 'TRAY-9', quantity: '500', unit: 'nos' }]);
     const l = (await loadBatch(t.sql, id))!;
     expect(['LABEL-9', 'TRAY-9'].map((lot) => usesOfLot(l.doc, openSteps(l.doc, l.events, l.now).steps, lot, returnsOf(l.batchEvents))[0]!.quantity.value)).toEqual(['4950', '500']);
-    const record = JSON.stringify(batchRecordDoc(await recordInput(t.sql, l, t.app.master), 'QA1'));
+    const record = pdfJson(batchRecordDoc(await recordInput(t.sql, l, t.app.master), 'QA1'));
     expect(record).toMatch(/Terminated by QA1 at [^"]* IST: Labelling line 2 down for repair · Back to stores unused: lot TI260004 \(filled units PRD-001 · Examplocin 1 g injection \(filled vials\)\) 2000 units, lot LABEL-9 \(PM-101 · Vial label\) 300 nos, lot TRAY-9 \([^)]*\) 0 nos; the rest counts as used/);
     // The packing materials it stopped before issuing say so in plain words, not "Lot —: —".
     for (const text of ['Lot LABEL-9: 5250 nos · 1.2 Issue Vial label (PM-101)', 'not issued · 1.4 Issue Carton (PM-103)', 'not issued · 1.5 Issue Leaflet (PM-104)']) expect(record).toContain(text);
@@ -333,7 +334,7 @@ describe('a packing batch from the filled units of a released batch', () => {
     expect((await get(id, 'qa1')).batch.status).toBe('released');
 
     // TI-22 for packing: the packing record PDF, with the pack, the filled units and the packing materials.
-    const pdf = JSON.stringify(batchRecordDoc(await recordInput(t.sql, (await loadBatch(t.sql, id))!, t.app.master), 'QA'));
+    const pdf = pdfJson(batchRecordDoc(await recordInput(t.sql, (await loadBatch(t.sql, id))!, t.app.master), 'QA'));
     for (const text of ['Packing record TIP', 'TrueBatch Injectables Packing', 'batch TI260001', 'expiry 10/2028', 'QC report QC-26-0101', 'Packing materials', 'Lot LABEL-1: 10500 nos', '9840 nos used']) expect(pdf).toContain(text);
     expect(pdf).not.toContain('9840 units used');
     // A count in master data's name for it (cartons in nos), as on screen and in MMS: the lots issued, the values; per pack in the

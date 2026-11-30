@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { pdfJson } from './helpers.js';
 import { connect, type Sql } from '../server/db.js';
 import { links } from '../server/links.js';
 import { findBlock } from '../shared/blocks/index.js';
@@ -189,7 +190,7 @@ describe('QC approval of an aseptic batch with QLIMS linked: the EM is read from
     expect(e!.payload.emReview).toBeUndefined();
     expect(e!.payload.em.shown).toBe(`EM from QLIMS: 2 samples of RM-301; 1 excursion: ${open} action 1 CFU (DEV-2026-0061)`);
     expect(e!.payload.em.samples).toHaveLength(2);
-    const pdf = JSON.stringify(batchRecordDoc(await recordInput(t.sql, (await loadBatch(t.sql, b.id))!, t.master), 'QUINN', new Date(), false));
+    const pdf = pdfJson(batchRecordDoc(await recordInput(t.sql, (await loadBatch(t.sql, b.id))!, t.master), 'QUINN', new Date(), false));
     expect(pdf).toContain(`EM from QLIMS: 2 samples of RM-301`);
   });
 
@@ -245,7 +246,7 @@ describe('QC approval of an aseptic batch with QLIMS linked: the EM is read from
     } finally { await restore(); }
     const [e] = await t.owner<{ payload: object }[]>`select payload from batch_events where batch_id = ${b.id} and kind = 'qc_approved'`;
     expect(e!.payload).toMatchObject({ emReview: 'EM-26-118, EM-26-119: no excursion', emSource: { from: 'hand', link: 'lims', state: 'down' } });
-    const pdf = JSON.stringify(batchRecordDoc(await recordInput(t.sql, (await loadBatch(t.sql, b.id))!, t.master), 'QUINN', new Date(), false));
+    const pdf = pdfJson(batchRecordDoc(await recordInput(t.sql, (await loadBatch(t.sql, b.id))!, t.master), 'QUINN', new Date(), false));
     expect(pdf).toContain('EM review: EM-26-118, EM-26-119: no excursion (typed by hand: QLIMS link down)');
   });
 
