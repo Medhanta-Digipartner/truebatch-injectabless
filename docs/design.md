@@ -294,7 +294,16 @@ answering) or **ok**.
   since it was last undone), `read_at`, `data_as_of`, `target_reason` (0041), `undone_at` and `undo_reason` (0042, fix
   30 Nov 2026: when the step was last undone, "Undo: weigh another lot", and the reason signed; every MMS weighing of
   the line made before `undone_at` is void: TrueBatch never takes it, MMS gives its material back to its lot and the
-  line is weighed again). The target is worked out in the app and kept in the insert-only
+  line is weighed again). Dispensing ahead (1 Dec 2026, as TrueBatch Tablets): MMS publishes the lot it picked for a
+  line before the batch record has one (`report.dispense_lot_pick_v1`), read through the MMS link (this product's rows,
+  the batch number without case). For a weighing step whose target depends on its lot, not signed and with no lot yet,
+  the server records the standing pick (the latest of the line): one insert-only `value` event without a person
+  (`mmsPick` in its payload, `db/migrations/0043`), the lot read from MMS with its certificate values as any lot is,
+  shown "Lot … picked in MMS by … at …"; the target is then worked out for it and published with `target_lot_number`. A
+  new `pick_id` of the line (a changed pick, allowed by MMS only while the line has no weighing) replaces a lot recorded
+  from an earlier pick. While a pick stands, another lot recorded here is refused (change the pick in MMS); after an
+  undo the standing pick is taken again. A pick that cannot be used is not recorded; why is the line's `target_reason`.
+  The target is worked out in the app and kept in the insert-only
   `batch_requirement` (the latest row of a line counts) when it changes: at issue, after every action on the batch and
   once a minute for every unfinished batch (`server/dispense.ts`, the job of `server/late.ts`). Not migrated by
   Injectables Packing. MMS publishes each weighing (`report.dispense_v1`: lot, container, gross, tare, net in kg or g,

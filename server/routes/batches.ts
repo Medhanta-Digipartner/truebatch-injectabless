@@ -6,8 +6,8 @@ import { parseId, requirePermission, type SessionUser } from '../auth.js';
 import { usableItem } from '../master.js';
 import { dispensingRooms, isBalance, machineRefusal, roomRefusal } from '../../shared/engine/picks.js';
 import { weighTarget } from '../../shared/engine/values.js';
-import { counts, WEIGHED, type Taken } from '../../shared/engine/dispense.js';
-import { dispenseChanged, dispenses, refreshRequirements, takeFromMms, takenValues, weighs } from '../dispense.js';
+import { counts, pickRefusal, pickWords, WEIGHED, type Taken } from '../../shared/engine/dispense.js';
+import { dispenseChanged, dispenses, refreshRequirements, standingPickOf, takeFromMms, takenValues, weighs } from '../dispense.js';
 import { batchEm, handProblem, lineOf, MEDIA_FILL, mediaFillTyped, mfgDateProblem, pullBulk, pullCoa, pullInProcess, pullItem, pullLot, pullMediaFill, pullQcResult, pulledWords, usableCoas, usableInProcess, usableResults } from '../pull.js';
 import { SignError, authenticateSigner, contentHash, sign, signBody } from '../signatures.js';
 import { masterVersion } from './masters.js';
@@ -265,8 +265,14 @@ async function readValues(app: FastifyInstance, tx: Tx, doc: MasterDoc, key: Ste
     } else {
       const v = readValue(f, x, '');
       if (typeof v !== 'string') { problems.push((v as { error: string }).error); continue; }
+      // Dispensing ahead (1 Dec 2026): while MMS's pick of the line stands, the step weighs that lot (MMS's pick rules);
+      // the same lot is recorded as the pick (a changed pick in MMS then follows, server/dispense.ts takePicks).
+      const pick = f.kind === 'lot' && WEIGHED[block.id] ? await standingPickOf(app, doc, key, batchNo) : null;
+      const refused = pickRefusal(pick ?? undefined, v);
+      if (refused) { problems.push(refused); continue; }
       out[name] = v;
       pulled = f.kind === 'bulk' ? await pullBulk(app, doc, block, v, raw.units, () => bulkIssues(tx, v, batchNo, true)) : await pullLot(app, doc, step, block, v, current.values, now, PLANT_TZ, name);
+      if (pick && !isHand(pulled.source)) pulled = { ...pulled, source: { ...pulled.source, shown: `${pickWords(pick)}; ${pulled.source.shown}`, ref: pick.pickId } };
     }
     problems.push(...pulled.problems);
     for (const n of pulled.taken ?? []) taken.add(n);
@@ -577,7 +583,7 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
           }
         }
         // Dispensing in MMS: what each weighing step of the new batch must dispense (report.batch_requirement_v1).
-        if (weighs(v.doc)) await refreshRequirements(tx, (await loadBatch(tx, row!.id))!);
+        if (weighs(v.doc)) await refreshRequirements(tx, (await loadBatch(tx, row!.id))!, app);
         return { id: row!.id, batchNo };
       });
     } catch (e) {
@@ -1020,7 +1026,7 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
           await audit(tx, { actorId: user.id, action: `step.${rule.event}`, objectType: 'batch', objectId: id, new: { step: v.id, event: ev!.id, ...payload }, reason: b.reason ?? null });
           await recordClosedStages(tx, id, before.stages, user.id);
           // Dispensing in MMS: the batch's requirement as the engine works it out now (report.batch_requirement_v1).
-          if (weighs(l.doc)) await refreshRequirements(tx, (await loadBatch(tx, id))!);
+          if (weighs(l.doc)) await refreshRequirements(tx, (await loadBatch(tx, id))!, app);
           return { ok: true, eventId: ev!.id };
         });
       } catch (e) {
