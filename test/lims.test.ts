@@ -656,12 +656,12 @@ describe('the in-process bulk test on a batch', () => {
     assayR = await inProcess(b.batchNo, req, { reported: '99.6', figure: 'result', test: 'Assay' });
   });
 
-  it('TI-14 the bulk test opens its lab request with its six tests, each one figure', async () => {
+  // Loop round 1 (30 Nov 2026, TI260025): only the tests the master limits (pH and assay), not all six of the block.
+  it('TI-14 the bulk test opens its lab request with the tests the master limits, each one figure', async () => {
     expect(await requests(b.batchNo)).toEqual([{ request_id: `${b.batchNo}/${key}`, batch_no: b.batchNo, product_code: 'P', stage_title: 'Stage 0', step_key: key,
       step_title: 'In-process bulk test (hold)', status: 'open', tests: [
-        { code: 'bulk-test.ph', name: 'ph', label: 'pH', unit: 'pH', individual: null }, { code: 'bulk-test.density', name: 'density', label: 'Density', unit: 'g/mL', individual: null },
-        { code: 'bulk-test.assay', name: 'assay', label: 'Assay (% of target)', unit: '%', individual: null }, { code: 'bulk-test.osmolality', name: 'osmolality', label: 'Osmolality', unit: 'mOsm/kg', individual: null },
-        { code: 'bulk-test.oxygen', name: 'oxygen', label: 'Dissolved oxygen', unit: 'mg/L', individual: null }, { code: 'bulk-test.solvent', name: 'solvent', label: 'Residual solvent', unit: 'ppm', individual: null }] }]);
+        { code: 'bulk-test.ph', name: 'ph', label: 'pH', unit: 'pH', individual: null },
+        { code: 'bulk-test.assay', name: 'assay', label: 'Assay (% of target)', unit: '%', individual: null }] }]);
   });
 
   it('TI-14 while QLIMS answers pH and assay are picked (typing refused); the limit checks run on the picked figures', async () => {
@@ -1110,7 +1110,8 @@ describe('A2 more than one in-process lab test in one step (fix round 21 Nov 202
 
 describe('A12 master_lab_field_v1: the in-process lab tests of each master version, for QLIMS (fix round 21 Nov 2026)', () => {
   it('the list of in-process fields in the database is the blocks\' (a new in-process field needs a migration replacing lab_field_parameters)', async () => {
-    const db = await t.owner`select block, block_name as "blockName", field, code, label, label_setting as "labelSetting", unit, unit_setting as "unitSetting", individual from lab_field_parameters`;
+    const db = await t.owner`select block, block_name as "blockName", field, code, label, label_setting as "labelSetting", unit, unit_setting as "unitSetting", individual,
+      when_setting as "whenSetting" from lab_field_parameters`;
     // The real blocks (this file adds test blocks to the library).
     const { BLOCKS } = await vi.importActual<typeof import('../shared/blocks/index.js')>('../shared/blocks/index.js');
     expect([...db]).toEqual(labFieldParameters(BLOCKS));
@@ -1138,5 +1139,13 @@ describe('A12 master_lab_field_v1: the in-process lab tests of each master versi
       where table_schema = ${`${t.schema}_report`} and table_name = 'master_lab_field_v1' order by ordinal_position`;
     expect(cols.map((r) => r.c)).toEqual(['product_code text', 'master_version integer', 'master_state text', 'stage_title text', 'step_title text', 'code text', 'label text', 'unit text',
       'individual integer', 'data_as_of timestamp with time zone']);
+  });
+  it('loop round 1: a bulk test lists only the tests the master limits (as its lab request)', async () => {
+    const bulk = { block: { id: 'bulk-test', version: 1 }, checker: true, settings: { phLimit: { low: '4.0', high: '5.0', unit: 'pH' }, assayLimit: { low: '98.0', high: '102.0', unit: '%' } } };
+    const doc = small([{ steps: [bulk, { block: { id: 'stage-yield', version: 1 }, checker: true, settings: { theoretical: '0.100 kg', yieldLimit: { low: '97.0', high: '100.5', unit: '%' } } }] }]);
+    doc.stages[0]!.name = 'R1 bulk stage';
+    expect((await as('author', 'POST', '/api/masters', { doc })).statusCode).toBe(200);
+    const rows = await t.owner.unsafe(`select code from ${t.schema}_report.master_lab_field_v1 where stage_title = 'R1 bulk stage' order by code`);
+    expect(rows.map((r) => r.code)).toEqual(['bulk-test.assay', 'bulk-test.ph']);
   });
 });

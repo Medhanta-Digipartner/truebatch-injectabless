@@ -146,10 +146,13 @@ export const ownRooms = (areas: readonly string[], rooms: readonly MdRoom[]) => 
 export const defaultDispensingRooms = (rooms: readonly MdRoom[]) => ownRooms(['Sterile dispensing'], rooms).filter((c) => rooms.some((r) => r.code === c));
 
 /** The stages of a starting master for this header; `rooms`: master data's rooms (an area with one room becomes that room). */
-export function skeletonStages(id: string, h: Header, rooms: readonly MdRoom[] = []): Stage[] {
+export function skeletonStages(id: string, h: Header, rooms: readonly MdRoom[] = [], o: { limsLinked?: boolean } = {}): Stage[] {
   const sk = SKELETONS.find((x) => x.id === id);
   if (!sk) return [];
-  return sk.stages.map((p) => ({
+  // Loop round 1 (30 Nov 2026): with QLIMS linked the EM plates are read in QLIMS (QC approval reads them from there), so
+  // the starting master leaves out the step typing them (the master check would ask to remove it).
+  const plans = o.limsLinked ? sk.stages.map((p) => ({ ...p, steps: p.steps.filter((x) => x.block !== 'incubated-em') })).filter((p) => p.steps.length) : sk.stages;
+  return plans.map((p) => ({
     key: p.key, name: p.name, kind: p.kind ?? 'normal', roomTypes: ownRooms(p.rooms ?? [], rooms), machineTypes: [], role: p.role, uses: p.uses ?? [],
     ...(p.produces ? { produces: { name: p.produces[0], holdHours: p.produces[1] } } : {}),
     ...(p.aseptic ? { aseptic: true } : {}), ...(p.startsAfter ? { startsAfter: p.startsAfter } : {}),

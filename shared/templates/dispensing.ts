@@ -513,7 +513,10 @@ export function t9PotencyAdjusted(i: T9Input): Outcome<T9Extra> {
     }
     const value = to(std, u).plus(exc).times(HUNDRED).div(used);
     const excessAmount = exc.times(HUNDRED).div(used);
-    const dp = i.decimals ?? defaultDecimals(u.symbol);
+    // Loop round 1 (30 Nov 2026, TL260010: "… ÷ 99.301 % = 0.040 kg" for a target of 0.04028 kg): a small quantity keeps
+    // at least 4 significant figures, as the target it gives is shown and weighed (series.ts centreDecimalsOf).
+    const base = i.decimals ?? defaultDecimals(u.symbol);
+    const dp = i.decimals ?? (!value.isZero() && value.abs().lt(1) ? Math.max(base, 3 - Math.floor(Dec.log10(value.abs()).toNumber())) : base);
     const parentNote = asParent ? ` (potency ${a.text} stated as the ${i.potencyAs === 'element' ? 'element' : 'parent drug'}: ${isT11(i.standard) ? 'the factor ran from the labelled form down to it' : 'no salt factor applied'})` : '';
     const head = i.excess === undefined ? std.text : `(${std.text} + ${excText} fill excess)`;
     const excNote = i.excess === undefined ? '' : ` (of which ${show(excessAmount, u.symbol, dp)} for the fill excess: not an overage)`;

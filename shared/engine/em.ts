@@ -20,11 +20,20 @@ export interface EmRow {
   level: string | null; excursionStatus: string | null; deviationNumber: string | null; decision: string | null;
 }
 /** The batch's aseptic rooms and the time its aseptic stages ran (null: not started). */
-export interface EmWindow { rooms: string[]; from: string | null; to: string | null }
+export interface EmWindow { rooms: string[]; from: string | null; to: string | null; filling?: boolean }
 
-/** The rooms the aseptic stages recorded (a machine's room, or the room itself) and their first start to last event. */
+/** Blocks that fill the product into its containers (a terminally sterilised product's EM window, below). */
+export const FILLING_BLOCKS = ['fill', 'fill-suspension', 'powder-fill', 'ffs-run'];
+/**
+ * The rooms the aseptic stages recorded (a machine's room, or the room itself) and their first start to last event.
+ * Loop round 1 (30 Nov 2026, TI260026): a terminally sterilised product has no aseptic stage; QLIMS monitors the room it
+ * is filled in (grade C, or B), so the window is its filling stages' (a stage with a filling step), read as for an
+ * aseptic batch (`filling: true`; server/pull.ts batchEm types the review only when QLIMS has no sample of them).
+ */
 export function emWindow(doc: MasterDoc, events: readonly StepEvent[], now: Date): EmWindow {
-  const aseptic = new Set(doc.stages.flatMap((s, i) => (s.aseptic ? [i] : [])));
+  const asepticStages = doc.stages.flatMap((s, i) => (s.aseptic ? [i] : []));
+  const filling = !asepticStages.length;
+  const aseptic = new Set(filling ? doc.stages.flatMap((s, i) => (s.steps.some((t) => FILLING_BLOCKS.includes(t.block.id)) ? [i] : [])) : asepticStages);
   const mine = events.filter((e) => aseptic.has(e.stage));
   const rooms = new Set<string>();
   for (const e of mine) {
@@ -34,10 +43,11 @@ export function emWindow(doc: MasterDoc, events: readonly StepEvent[], now: Date
     }
   }
   const started = mine.filter((e) => e.kind === 'started').map((e) => e.at.getTime());
-  if (!started.length) return { rooms: [...rooms].sort(), from: null, to: null };
+  const fill = filling && aseptic.size ? { filling: true } : {};
+  if (!started.length) return { rooms: [...rooms].sort(), from: null, to: null, ...fill };
   // At QC approval the record is complete: the window ends with the aseptic stages' last event (still running: now).
   const last = mine.some((e) => e.kind === 'done') ? Math.max(...mine.map((e) => e.at.getTime())) : now.getTime();
-  return { rooms: [...rooms].sort(), from: new Date(Math.min(...started)).toISOString(), to: new Date(last).toISOString() };
+  return { rooms: [...rooms].sort(), from: new Date(Math.min(...started)).toISOString(), to: new Date(last).toISOString(), ...fill };
 }
 
 const day = (iso: string, tz: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: tz });
@@ -58,7 +68,7 @@ const needsDeviation = (r: EmRow) => excursion(r) && r.level !== 'ALERT';
 
 /** Why QC approval waits on the batch's EM in LIMS, in plain words (none: it may be signed). */
 export function emProblems(rows: readonly EmRow[], w: EmWindow): string[] {
-  if (!rows.length) return [`QLIMS has no EM samples of ${w.rooms.join(', ') || 'the aseptic rooms'} for this batch yet: QC approval waits for them.`];
+  if (!rows.length) return [`QLIMS has no EM samples of ${w.rooms.join(', ') || (w.filling ? 'the filling rooms' : 'the aseptic rooms')} for this batch yet: QC approval waits for them.`];
   const out: string[] = [];
   for (const r of rows) {
     if (!r.decision) out.push(`EM sample ${r.sampleNumber} (${where(r)}) is not decided in QLIMS yet.`);

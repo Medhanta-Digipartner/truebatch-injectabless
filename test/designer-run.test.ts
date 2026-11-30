@@ -58,6 +58,16 @@ describe('designer findings of the TrueBatch Tablets 17 Nov 2026 run', () => {
     }
   });
 
+  it('loop round 1: with QLIMS linked a starting master leaves out "EM plates read", so the master check does not ask to remove it', () => {
+    for (const s of skeletonList()) {
+      const linked = masterSchema.parse({ header, formula: [], stages: skeletonStages(s.id, header, [], { limsLinked: true }) });
+      expect(linked.stages.flatMap((x) => x.steps).some((t) => t.block.id === 'incubated-em'), s.id).toBe(false);
+      expect(masterChecks(linked, { limsLinked: true }).filter((p) => p.message.startsWith('QLIMS is linked')), s.id).toEqual([]);
+    }
+    // Alone (QLIMS not linked), the aseptic starting masters still read the plates in TrueBatch.
+    expect(skeletonList().some((s) => skeletonStages(s.id, header).flatMap((x) => x.steps).some((t) => t.block.id === 'incubated-em'))).toBe(true);
+  });
+
   it('the master check reports a stage without a responsible role, and a temperature recorded with its optional limits empty', () => {
     const doc = liquid();
     expect(masterChecks({ ...doc, stages: doc.stages.map((s, i) => (i === 0 ? { ...s, role: '' } : s)) }).filter((p) => p.path === 'stages[0]').map((p) => [p.level, p.message]))

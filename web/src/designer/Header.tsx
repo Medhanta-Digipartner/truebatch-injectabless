@@ -1,7 +1,7 @@
 // Screen 2: the header (product from master data, the batch in L, kg or units, density, fill) and the new-master dialog with
 // what the master starts from: empty, a process skeleton, or a copy of another master (scaled to the batch size).
 import { useEffect, useState, type FormEvent } from 'react';
-import { ApiError } from '../api.js';
+import { api, ApiError } from '../api.js';
 import { createMaster, getVersion, STATE_LABEL, type MasterData, type MasterRow, type Product, type Room } from '../api-designer.js';
 import { CLAIM_PER, masterSchema, type MasterDoc } from '../../../shared/master/schema.js';
 import { headerValue } from '../../../shared/engine/values.js';
@@ -87,6 +87,9 @@ export function NewMaster({ md, masters, copyOf, onCreated, onCancel }: {
     ...(copyOf?.header ?? { productItemId: '', productCode: '', productName: '', batchSize: '', batchUnit: app.packing ? 'units' : 'L' }) });
   // The starting masters of the route chosen in the header (all of them before one is chosen); packing: its own.
   const skeletons = app.packing ? [PACKING_SKELETON] : skeletonList(header.route);
+  // Loop round 1 (30 Nov 2026): QLIMS linked owns the EM plates; the starting master then leaves out "EM plates read".
+  const [limsLinked, setLimsLinked] = useState(false);
+  useEffect(() => { void api<{ lims: boolean }>('GET', '/api/links').then((l) => setLimsLinked(l.lims), () => undefined); }, []);
   const [start, setStart] = useState<Start>(copyOf ? { kind: 'copy', versionId: copyOf.id } : { kind: 'skeleton', id: skeletons[0]!.id });
   // A packing master: the pack (TI-P1), copied with the master it is copied from.
   const [pack, setPack] = useState(app.packing ? NEW_PACK : undefined);
@@ -109,7 +112,7 @@ export function NewMaster({ md, masters, copyOf, onCreated, onCancel }: {
     setError('');
     let doc: MasterDoc = { header, formula: [], stages: [], ...(pack ? { pack } : {}) };
     if (start.kind === 'skeleton' && !skeletons.some((k) => k.id === start.id)) return setError('Choose a starting master for this route.');
-    if (start.kind === 'skeleton') doc.stages = pack ? packingStages(pack) : skeletonStages(start.id, header, md.rooms);
+    if (start.kind === 'skeleton') doc.stages = pack ? packingStages(pack) : skeletonStages(start.id, header, md.rooms, { limsLinked });
     if (start.kind === 'copy' && source) doc = { ...scaleDoc(source, header.batchSize), header: { ...header, batchUnit: source.header.batchUnit }, ...(pack ? { pack } : {}) };
     const parsed = masterSchema.safeParse(doc);
     if (!header.productItemId) return setError('Pick the product.');

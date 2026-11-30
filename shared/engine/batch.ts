@@ -381,7 +381,8 @@ export function doneProblems(doc: MasterDoc, all: StepView, now: Date): string[]
   const block = st && findBlock(st.block);
   if (!st || !block) return ['This step has no block'];
   const p: string[] = [];
-  for (const f of [...block.fields, ...handFields(block.fields, v.source)]) if (!f.optional && v.values[f.name] === undefined) p.push(`${f.label} is not recorded`);
+  // Loop round 1 (30 Nov 2026, TI260026): a field the master names ("Ampoule tips sealed") is named so.
+  for (const f of [...labelled(block.fields, st.settings), ...handFields(block.fields, v.source)]) if (!f.optional && v.values[f.name] === undefined) p.push(`${f.label} is not recorded`);
   for (const label of limitedMissing(doc, v)) p.push(`${label} is not recorded: the master sets its limits`);
   for (const r of Object.values(v.results)) if (!r.ok) p.push(r.message);
   // A value of the lot (its use-by date, "released", a certificate value) recorded before the step's current lot is the

@@ -126,15 +126,23 @@ const cut = () => t.owner.unsafe(`revoke select on all tables in schema ${L} fro
 const restore = () => t.owner.unsafe(`grant select on all tables in schema ${L} to truebatch_injectables_app`);
 const yieldStep = { block: { id: 'stage-yield', version: 1 }, checker: true, settings: { theoretical: '0.100 kg', yieldLimit: { low: '97.0', high: '100.5', unit: '%' } } };
 /** A production-approved batch whose second stage is aseptic and used the isolator in RM-301 today (its events as the routes write them). */
-async function batch(aseptic = true) {
+async function batch(aseptic: boolean | 'terminal' = true) {
   const res = await as('author', 'POST', '/api/masters', { doc: small([{ steps: [yieldStep] }, { key: 'fill', steps: [{}, yieldStep] }]) });
   expect(res.statusCode, res.body).toBe(200);
   const { id: mv } = res.json() as { id: number };
-  if (aseptic) await t.owner`update master_versions set doc = jsonb_set(doc, '{stages,1,aseptic}', 'true') where id = ${mv}`;
+  if (aseptic === true) await t.owner`update master_versions set doc = jsonb_set(doc, '{stages,1,aseptic}', 'true') where id = ${mv}`;
   for (const s of ['in_review', 'approved', 'effective']) await t.owner`update master_versions set state = ${s} where id = ${mv}`;
   const b = await as('issuer', 'POST', '/api/batches', { masterVersionId: mv, proof: proofFor('issuer') });
   expect(b.statusCode, b.body).toBe(200);
   const { id, batchNo } = b.json() as { id: number; batchNo: string };
+  // A terminally sterilised product: no aseptic stage; the stage fills the product (a filling step; set after issue,
+  // as the fixture's master has no complete filling step).
+  if (aseptic === 'terminal') {
+    await t.owner.begin(async (q) => {
+      await q`set local session_replication_role = replica`;
+      await q`update master_versions set doc = jsonb_set(doc, '{stages,1,steps,0,block}', '{"id":"fill","version":2}') where id = ${mv}`;
+    });
+  }
   const ins = (kind: string, payload: object) => t.owner`insert into step_events (batch_id, stage, sub, step, round, kind, payload, person_id)
     values (${id}, 1, 1, 0, 1, ${kind}, ${t.owner.json(payload as never)}, (select id from users where username = 'author'))`;
   await ins('started', {});
@@ -210,6 +218,20 @@ describe('QC approval of an aseptic batch with QLIMS linked: the EM is read from
     expect(((await as('quinn', 'GET', `/api/batches/${b.id}/em`)).json() as Em).pulled).toBe(false);
     expect((await approve(b)).json()).toMatchObject({ error: 'invalid' });
     expect((await approve(b, 'No aseptic processing: terminal route')).statusCode).toBe(200);
+  });
+
+  it('loop round 1: a terminal batch reads its filling room\'s EM from QLIMS; with no sample of it, the review is typed as before', async () => {
+    await t.owner.unsafe(`delete from ${L}.em_v1`);
+    const none = await batch('terminal');
+    expect(((await as('quinn', 'GET', `/api/batches/${none.id}/em`)).json() as Em)).toMatchObject({ pulled: false, window: { rooms: ['RM-301'], filling: true } });
+    expect((await approve(none, 'RM-301 routine EM: no excursion')).statusCode).toBe(200);
+    const b = await batch('terminal');
+    const s = await sample({ room: 'RM-301' });
+    const em = (await as('quinn', 'GET', `/api/batches/${b.id}/em`)).json() as Em;
+    expect(em).toMatchObject({ pulled: true, problems: [] });
+    expect(em.rows.map((r) => r.sampleNumber)).toEqual([s]);
+    expect((await approve(b, 'typed')).json()).toMatchObject({ error: 'invalid' });
+    expect((await approve(b)).statusCode).toBe(200);
   });
 
   it('TI-27 QLIMS down: the EM review is typed, marked typed by hand', async () => {

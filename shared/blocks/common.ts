@@ -382,7 +382,8 @@ export const fill2: Block = {
   instruction: 'At each round weigh one filled unit from every needle, check that the units are closed (and the stirring of a suspension), and read the counter.',
   fields: fill.fields.map((f) => (f.name === 'stoppers' ? { ...f, labelFrom: 'closedBy' } : f)),
   settings: [{ name: 'closedBy', label: 'Closing checked every round', kind: 'text', options: ['Stoppers seated', 'Ampoule tips sealed'] }, ...fill.settings],
-  calcs: fill.calcs.map((c) => (c.name === 'stopperCheck' ? observe('stopperCheck', 'Units closed (and stirring on)', ['stoppers', 'stirring?']) : c)),
+  // Loop round 1 (30 Nov 2026, TI260025): a solution is not stirred (a suspension has its own block): the check reads "Units closed".
+  calcs: fill.calcs.map((c) => (c.name === 'stopperCheck' ? observe('stopperCheck', 'Units closed', ['stoppers', 'stirring?']) : c)),
 };
 
 // 15. Close and check the seal, periodically.

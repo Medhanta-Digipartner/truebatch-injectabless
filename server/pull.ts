@@ -302,7 +302,8 @@ export async function pullInProcess(app: FastifyInstance, block: Block, f: Block
 
 /**
  * The batch's EM samples in LIMS, and why QC approval waits on them. `pulled: false` when the batch has no aseptic room
- * (nothing to read: the EM review is typed as before) or LIMS is absent or down (typed, marked so).
+ * (nothing to read: the EM review is typed as before; a terminal batch: no filling room, or no EM sample of it in its
+ * window) or LIMS is absent or down (typed, marked so).
  */
 export async function batchEm(app: FastifyInstance, doc: MasterDoc, events: readonly StepEvent[], batchNo: string, now: Date, tz: string) {
   const window = emWindow(doc, events, now);
@@ -311,5 +312,8 @@ export async function batchEm(app: FastifyInstance, doc: MasterDoc, events: read
   const r = await app.links.lims.em(window.rooms, batchNo, day(window.from), day(window.to));
   if (r.state !== 'ok') return { link: r.state, pulled: false, window, rows: [] as EmRow[], problems: [] as string[] };
   const rows = r.value.filter((x) => emOfBatch(x, batchNo, window, tz));
+  // Loop round 1: a terminally sterilised batch's filling room may have no EM sample in its window (routine monitoring
+  // of a grade C room): nothing to read, so the review is typed as before.
+  if (window.filling && !rows.length) return { link: 'ok' as LinkState, pulled: false, window, rows, problems: [] as string[] };
   return { link: 'ok' as LinkState, pulled: true, window, rows, problems: emProblems(rows, window) };
 }

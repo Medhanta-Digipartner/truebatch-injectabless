@@ -2,7 +2,7 @@
 // stoppers), also on the release screen and the PDF. Fill, version 2: the master step says what is checked every round.
 import { describe, expect, it } from 'vitest';
 import { findBlock, latestBlock } from '../shared/blocks/index.js';
-import { askedFields } from '../shared/engine/index.js';
+import { askedFields, doneProblems, type StepView } from '../shared/engine/index.js';
 import { small } from './engine-fixture.js';
 
 describe('fill, version 2: the closing checked every round is the master step\'s', () => {
@@ -19,7 +19,16 @@ describe('fill, version 2: the closing checked every round is the master step\'s
     };
     expect(label('Ampoule tips sealed')).toBe('Ampoule tips sealed');
     expect(label('Stoppers seated')).toBe('Stoppers seated');
-    expect(block.calcs.find((c) => c.name === 'stopperCheck')?.label).toBe('Units closed (and stirring on)');
+    // Loop round 1 (30 Nov 2026, TI260025): a solution is not stirred: the check reads "Units closed".
+    expect(block.calcs.find((c) => c.name === 'stopperCheck')?.label).toBe('Units closed');
     expect(block.settings.find((s) => s.name === 'closedBy')?.options).toEqual(['Stoppers seated', 'Ampoule tips sealed']);
+  });
+
+  it('loop round 1 (TI260026): the step\'s "not recorded" problem names the field as the master does', () => {
+    const doc = small([{ steps: [{ block: { id: 'fill', version: 2 }, settings: { closedBy: 'Ampoule tips sealed', needles: '2' } }] }]);
+    const v = { key: { stage: 0, sub: 1, step: 0, round: 1 }, events: [], values: {}, source: {}, results: {}, inputChanged: [], replaced: [] } as unknown as StepView;
+    const p = doneProblems(doc, v, new Date());
+    expect(p).toContain('Ampoule tips sealed is not recorded');
+    expect(p).not.toContain('Stoppers seated is not recorded');
   });
 });

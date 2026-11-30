@@ -256,6 +256,10 @@ describe('a packing batch from the filled units of a released batch', () => {
     await step('0.1.0.1', { received: 'yes' });
     const issued: Record<string, string> = { label: '10500', tray: '1000', carton: '1000', leaflet: '1000' };
     for (const [i, k] of Object.keys(issued).entries()) await step(`0.1.${i + 1}.1`, { lot: `${k.toUpperCase()}-1`, ...handLabels('lot', 'lot'), issued: issued[k], matches: 'yes' });
+    // Loop round 1 (30 Nov 2026): the line clearance takes only the line the batch was issued to.
+    expect((await as('op1', 'POST', `/api/batches/${id}/steps/1.1.0.1/start`)).statusCode).toBe(200);
+    const other = await as('op1', 'POST', `/api/batches/${id}/steps/1.1.0.1/record`, { values: { line: 'ln-2', ...handLabels('line', 'machine') } });
+    expect(other.json()).toMatchObject({ problems: expect.arrayContaining([expect.stringContaining('this batch was issued to line LL-01, not LL-02. Clear and record line LL-01.')]) });
     await step('1.1.0.1', { ...line, ...yes('noPrevious', 'coderCleared', 'rejectsEmpty', 'clean'), cleanedOn: '2026-11-15 07:00', cleanedBy: 'CLEANER ONE' });
     // A9 (fix round 21 Nov 2026): the line is several machines: the cartoner is recorded at line set-up.
     await step('1.1.1.1', { machine2: 'ct-1', ...handLabels('machine2', 'machine'), ...yes('components', 'changeParts', 'coderSet', 'specimens') });
