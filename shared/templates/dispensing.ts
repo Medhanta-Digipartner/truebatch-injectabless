@@ -8,6 +8,16 @@ import { checkLimit, type Check, type Limit } from './rounding.js';
 import type { Kind, Unit } from './units.js';
 import { ethanolWw } from './mixing.js';
 
+/**
+ * Loop round 2 (1 Dec 2026, TC260014: "… = 0.684 kg" for a target of 0.6839 kg): the decimals a quantity worked out for
+ * weighing is shown to. A small one keeps at least 4 significant figures, as the target it gives is shown and weighed
+ * (series.ts centreDecimalsOf), so the worked line ends with the target's figure.
+ */
+const weighedDp = (value: Dec, unit: string, decimals?: number): number => {
+  const base = decimals ?? defaultDecimals(unit);
+  return decimals ?? (!value.isZero() && value.abs().lt(1) ? Math.max(base, 3 - Math.floor(Dec.log10(value.abs()).toNumber())) : base);
+};
+
 const MASS: Kind[] = ['mass'];
 const POTENCY: Kind[] = ['IU', 'CFU', 'activity units'];
 
@@ -238,7 +248,7 @@ export function t11SaltFactor(i: T11Input): Outcome<T11Extra> {
     }
     const u = outUnit(q, i.unit);
     const value = to(q, u).times(factor);
-    const dp = i.decimals ?? defaultDecimals(u.symbol);
+    const dp = weighedDp(value, u.symbol, i.decimals);
     const term = (f: Form, n: number): string => (n === 1 ? f.mw : `(${f.mw} ÷ ${n})`);
     const hyd = i.to.hydrateOrSolvate === true;
     const shown =
@@ -515,8 +525,7 @@ export function t9PotencyAdjusted(i: T9Input): Outcome<T9Extra> {
     const excessAmount = exc.times(HUNDRED).div(used);
     // Loop round 1 (30 Nov 2026, TL260010: "… ÷ 99.301 % = 0.040 kg" for a target of 0.04028 kg): a small quantity keeps
     // at least 4 significant figures, as the target it gives is shown and weighed (series.ts centreDecimalsOf).
-    const base = i.decimals ?? defaultDecimals(u.symbol);
-    const dp = i.decimals ?? (!value.isZero() && value.abs().lt(1) ? Math.max(base, 3 - Math.floor(Dec.log10(value.abs()).toNumber())) : base);
+    const dp = weighedDp(value, u.symbol, i.decimals);
     const parentNote = asParent ? ` (potency ${a.text} stated as the ${i.potencyAs === 'element' ? 'element' : 'parent drug'}: ${isT11(i.standard) ? 'the factor ran from the labelled form down to it' : 'no salt factor applied'})` : '';
     const head = i.excess === undefined ? std.text : `(${std.text} + ${excText} fill excess)`;
     const excNote = i.excess === undefined ? '' : ` (of which ${show(excessAmount, u.symbol, dp)} for the fill excess: not an overage)`;
@@ -580,9 +589,9 @@ export function t10Compensating(i: T10Input): Outcome<T10Extra> {
     }
     const shown =
       fill.length === 1
-        ? `${first.p.text} − [${excessLine}] = ${show(newTotal, u.symbol, dp)} ${first.name}`
+        ? `${first.p.text} − [${excessLine}] = ${show(newTotal, u.symbol, weighedDp(newTotal, u.symbol, i.decimals))} ${first.name}`
         : `excess ${excessLine} = ${show(excess, u.symbol, dp)}, shared ${fill.map((f, n) => `${f.name} ${fmt(parts[n] ?? ZERO, 3)}`).join(' : ')}; ` +
-          out.map((f, n) => `${f.name} ${fill[n]?.p.text ?? ''} → ${show(f.value, u.symbol, dp)}`).join('; ');
+          out.map((f, n) => `${f.name} ${fill[n]?.p.text ?? ''} → ${show(f.value, u.symbol, weighedDp(f.value, u.symbol, i.decimals))}`).join('; ');
     return { ok: true, value: newTotal, unit: u.symbol, excess, fillers: out, shown };
   });
 }
@@ -606,7 +615,7 @@ export function t12DryBasis(i: T12Input): Outcome {
     if (l.v.isNegative() || l.v.gte(HUNDRED)) refuse('The loss on drying must be from 0 to less than 100 %');
     const u = outUnit(q, i.unit);
     const value = i.mode === 'dry to as is' ? to(q, u).times(HUNDRED).div(HUNDRED.minus(l.v)) : to(q, u).times(HUNDRED.minus(l.v)).div(HUNDRED);
-    const dp = i.decimals ?? defaultDecimals(u.symbol);
+    const dp = weighedDp(value, u.symbol, i.decimals);
     const line = i.mode === 'dry to as is' ? `${q.text} × 100 ÷ (100 − ${l.text})` : `${q.text} × (100 − ${l.text}) ÷ 100`;
     return { ok: true, value, unit: u.symbol, shown: `${line} = ${show(value, u.symbol, dp)}`, ...checkOf(value, u.symbol, i.limit) };
   });
@@ -676,7 +685,7 @@ export function t16Overage(i: T16Input): Outcome<{ readonly overage: Dec }> {
     const base = to(q, u);
     const value = base.times(HUNDRED.plus(ov.v)).div(HUNDRED);
     const overage = value.minus(base);
-    const dp = i.decimals ?? defaultDecimals(u.symbol);
+    const dp = weighedDp(value, u.symbol, i.decimals);
     return {
       ok: true,
       value,
