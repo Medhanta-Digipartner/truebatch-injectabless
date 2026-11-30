@@ -60,7 +60,7 @@ export function FormulaTable({ doc, onChange, md, masters, selected, onSelect, p
             <Picker label="Material" first={linked} firstLabel={`Materials of ${doc.header.productCode} in other masters`}
               items={md.materials.map((m) => ({ id: m.itemId, code: m.code, name: m.name, note: m.category ?? undefined, off: !m.active ? 'inactive' : lines.some((l) => l.materialItemId === m.itemId) ? 'in the formula' : undefined }))}
               onPick={(m) => {
-                const line: FormulaLine = { key: newKey(m.code, lines.map((l) => l.key)), materialItemId: m.id, code: m.code, name: m.name, role: 'excipient' };
+                const line: FormulaLine = { key: newKey(m.code, lines.map((l) => l.key)), materialItemId: m.id, code: m.code, name: m.name, role: roleOf(m) };
                 set([...lines, line]); onSelect(lines.length); setAdding(false);
               }} />
             <div className="actions"><button type="button" onClick={() => setAdding(false)}>Close</button></div>
@@ -211,4 +211,13 @@ export function Containers({ doc, md, onChange }: { doc: MasterDoc; md: MasterDa
       ) : <div className="row"><button type="button" onClick={() => setAdding(true)}>+ Add a container or closure</button></div>}
     </div>
   );
+}
+
+/**
+ * End-to-end run 30 Nov 2026: a new API line started as "Excipient". The role is read from the material's code in master
+ * data (API-…, SOL-…; water for injection or purified water is a solvent); the author can still change it.
+ */
+function roleOf(m: { code: string; name: string }): FormulaLine['role'] {
+  if (/^API[-_ ]/i.test(m.code)) return 'api';
+  return /^(SOL|WFI)[-_ ]/i.test(m.code) || /water for injection|purified water/i.test(m.name) ? 'solvent' : 'excipient';
 }

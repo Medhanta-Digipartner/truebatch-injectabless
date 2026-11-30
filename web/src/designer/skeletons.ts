@@ -23,6 +23,8 @@ const issue = (what: string): StepPlan => ({ block: 'container-issue', key: `iss
   settings: () => ({ expected: { header: 'units' }, enoughLimit: { low: '102.0', unit: '%' } }) });
 const back = (what: string): StepPlan => ({ block: 'container-return', key: `back-${what}`, name: `Count back the ${what}` });
 const VIAL_PARTS = ['vials', 'stoppers', 'seals'];
+// A vial line's fill checks the stoppers every round (fill, version 2: an ampoule line's master says "Ampoule tips sealed").
+const vialFill: StepPlan = { block: 'fill', settings: () => ({ closedBy: 'Stoppers seated' }) };
 const yieldStep: StepPlan = { block: 'stage-yield', key: 'yield', settings: () => ({ theoretical: { header: 'batchMass' }, yieldLimit: { low: '97.0', high: '100.5', unit: '%' },
   accountabilityLimit: { low: '99.0', high: '100.5', unit: '%' } }) };
 
@@ -38,7 +40,7 @@ const asepticFill = (between: StepPlan[], o: { fill?: StepPlan[]; close?: StepPl
   key: 'filling', name: 'Aseptic filling', role: 'Aseptic operator', rooms: o.rooms ?? ['Aseptic filling', 'Capping'], aseptic: true, uses: o.uses ?? ['compounding', 'components'],
   // The interventions log and the clean-air checks open with the set-up and run beside the filling (what follows a fill
   // waits for the filling to finish).
-  steps: [s('aseptic-ready'), s('interventions'), s('em-filling'), s('transfer-in'), ...(o.fill ?? [s('fill')]), ...between,
+  steps: [s('aseptic-ready'), s('interventions'), s('em-filling'), s('transfer-in'), ...(o.fill ?? [vialFill]), ...between,
     // The samples are a QA hold: taken once the units are closed, so capping never waits for QA.
     ...(o.close ?? [issue('seals'), s('seal-check')]), s('qa-sample', 'sterility', 'Sterility and endotoxin samples'), ...(o.back ?? VIAL_PARTS).map(back), s('unit-reconcile')] });
 // Aseptic blow-fill-seal (owner, 17 Nov 2026): the machine forms its containers from plastic granules issued by weight

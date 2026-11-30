@@ -374,6 +374,17 @@ export const fill: Block = {
   ],
 };
 
+// 14, version 2 (end-to-end batch TI260024, 30 Nov 2026): an ampoule has no stopper (its filler seals the tip), yet
+// every round asked "Stoppers seated", also on the release screen and the PDF. The master step says what is checked
+// every round: "Stoppers seated" or "Ampoule tips sealed". Version 1 stays for the recorded batches.
+export const fill2: Block = {
+  ...fill, version: 2,
+  instruction: 'At each round weigh one filled unit from every needle, check that the units are closed (and the stirring of a suspension), and read the counter.',
+  fields: fill.fields.map((f) => (f.name === 'stoppers' ? { ...f, labelFrom: 'closedBy' } : f)),
+  settings: [{ name: 'closedBy', label: 'Closing checked every round', kind: 'text', options: ['Stoppers seated', 'Ampoule tips sealed'] }, ...fill.settings],
+  calcs: fill.calcs.map((c) => (c.name === 'stopperCheck' ? observe('stopperCheck', 'Units closed (and stirring on)', ['stoppers', 'stirring?']) : c)),
+};
+
 // 15. Close and check the seal, periodically.
 export const sealCheck: Block = {
   id: 'seal-check', version: 1, name: 'Close and check the seal', checker: false, periodic: { maxMinutes: 1440 }, stop: 'done',
