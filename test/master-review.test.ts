@@ -196,4 +196,13 @@ describe('master review and approval', () => {
     expect((await review(v3.id)).previous?.versionNo).toBe(1);
     expect(masterId).toBeGreaterThan(0);
   });
+  it('loop round 1: only a draft never sent for review is deleted; one returned from review stays in the list', async () => {
+    const w = await draft();
+    await act('author', w.id, 'submit');
+    await as('checker', 'POST', `/api/master-versions/${w.id}/return`, { reason: 'Fix it' });
+    expect((await review(w.id, 'author')).refusals.delete).toMatch(/sent for review once/);
+    const no = await as('author', 'POST', `/api/master-versions/${w.id}/delete`, { reason: 'Not needed' });
+    expect([no.statusCode, no.json().error]).toEqual([409, 'was_submitted']);
+    expect(await state(w.id)).toBe('draft');
+  });
 });

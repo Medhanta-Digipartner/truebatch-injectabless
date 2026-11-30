@@ -186,6 +186,10 @@ export function reviewRefusal(action: ReviewAction, l: Loaded, user: SessionUser
   const round = since < 0 ? [] : l.events.slice(since + 1);
   const passed = round.find((e) => e.kind === 'passed');
   const author = l.authors.includes(user.id);
+  // Loop round 1 (30 Nov 2026): only a draft never sent for review is deleted; one that was keeps its review history in the list.
+  if (action === 'delete' && l.events.some((e) => e.kind === 'submitted')) {
+    return no(409, 'was_submitted', 'This version was sent for review once: it stays in the list with its review history. Change it and send it again.');
+  }
   // A new version that changes nothing has nothing to review.
   if (action === 'submit' && l.previous && JSON.stringify(l.previous.doc) === JSON.stringify(l.v.doc)) {
     return no(409, 'no_changes', `This version is the same as version ${l.previous.versionNo}: change what the new version is for, then send it for review.`);
