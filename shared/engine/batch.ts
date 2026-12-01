@@ -222,8 +222,8 @@ export function outOfLimitsChange(doc: MasterDoc, v: Pick<StepView, 'key' | 'val
 /** A "not yet" worked line in plain words: the stop check is not reached yet and the rounds go on (a terminated batch: they do not). */
 export const notYetText = (shown: string, terminated = false, followed = false) => {
   // A round that another followed (a record read afterwards): said in the past, not as an open step.
-  const again = terminated ? 'not reached (terminated)' : followed ? 'not reached in this round; the next round followed' : 'not reached yet, the rounds go on';
-  return shown.replace(/:\s*OUT OF LIMITS(?: \([^)]*\))?/g, `: ${again}`).replace(/:\s*FAIL\b/g, `: ${terminated ? 'not reached (terminated)' : followed ? 'not reached in this round; the next round followed' : 'not yet, the rounds go on'}`);
+  const again = terminated ? 'not reached (terminated)' : followed ? 'not reached in this round; the next round followed' : 'not reached yet';
+  return shown.replace(/:\s*OUT OF LIMITS(?: \([^)]*\))?/g, `: ${again}`).replace(/:\s*FAIL\b/g, `: ${terminated ? 'not reached (terminated)' : followed ? 'not reached in this round; the next round followed' : 'not yet'}`);
 };
 /** A later round of the step was started: this round's stop check not being reached is history. */
 export const followedBy = (v: { key: StepKey }, all: readonly { key: StepKey; state?: string }[]) =>
