@@ -31,8 +31,8 @@ describe('round 3: balance fine enough for the weighing tolerance (TI-11)', () =
     const coarse = String(Number((need * 10).toPrecision(2)));
     const fine = String(Number((need / 2).toPrecision(2)));
     const w = warned([bal('BAL-1', 'DSP-01', coarse), bal('BAL-2', 'RM-999', fine)]);
-    expect(w.map((x) => [x.level, x.rule, x.path])).toEqual([['warning', 'TI-11', `stages[${si}].steps[${ti}]`]]);
-    expect(w[0]!.message).toMatch(/: ± 0\.5 % of .* g is ± .* g, which needs a balance reading to .* g or finer \(a tenth of the tolerance\); the finest balance in the master's dispensing rooms \(DSP-01\) is BAL-1, reading to .* g\. MMS would refuse every booth/);
+    expect(w.map((x) => [x.level, x.rule, x.path])).toEqual([['error', 'TI-11', `stages[${si}].steps[${ti}]`]]);
+    expect(w[0]!.message).toMatch(/: ± 0\.5 % of .* k?g is ± .* g, which needs a balance reading to .* g or finer \(a tenth of the tolerance\); the finest balance in the master's dispensing rooms \(DSP-01\) is BAL-1, reading to .* g\. MMS would refuse every booth/);
     expect(warned([bal('BAL-1', 'DSP-01', coarse), bal('BAL-3', 'DSP-01', fine)])).toEqual([]);
     expect(warned([bal('BAL-1', 'DSP-01', coarse), bal('BAL-4', 'DSP-01', null, null)])).toEqual([]);
   });

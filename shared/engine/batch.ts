@@ -168,8 +168,12 @@ function minutesOf(x: unknown): number | null {
   return total.isZero() ? null : total.toNumber();
 }
 
-/** Demo only: a wait that can be skipped now (running and not skipped yet). */
-export const skippable = (t: { state: Timer['state']; skipped?: unknown }) => !t.skipped && (t.state === 'running' || t.state === 'due soon');
+/**
+ * Demo only: a wait that can be skipped now (running and not skipped yet). Round 4 (Injectables TI260031 G9): only a
+ * minimum (a minimum time, a cycle, a mixing time, the next periodic check), never a maximum (a hold time or a time
+ * limit, kind 'hold'): a maximum is not waited for, and a skip would stop it from ever going late.
+ */
+export const skippable = (t: { kind: Timer['kind']; state: Timer['state']; skipped?: unknown }) => t.kind !== 'hold' && !t.skipped && (t.state === 'running' || t.state === 'due soon');
 /** Demo only: the step a skip is recorded on: the step that waits (a periodic check: the round that started it). */
 export const skipKey = (t: Pick<Timer, 'kind' | 'key'>): StepKey => (t.kind === 'periodic' ? { ...t.key, round: t.key.round - 1 } : t.key);
 
