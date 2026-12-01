@@ -5,7 +5,7 @@ import { findUnit } from '../shared/templates/index.js';
 import type { Content, TDocumentDefinitions } from 'pdfmake/interfaces.js';
 import { findBlock, labelled, type Block } from '../shared/blocks/index.js';
 import { materialLines, type Step } from '../shared/master/schema.js';
-import { batchText, batchView, deviations, exceptions, exceptionText, NOTE_EVENTS, deviationNumber, deviationText, fieldLabel, handFields, lateItems, lineQuantity, notYetText, followedBy, cutShort, terminatedText, TERMINATED_STATE, openSteps, PROVIDER_NAME, deviationStatusWords, stepTitle, unitName, countWords, headline, limitOf, withoutVerdict, statusWords, CERTIFICATE, handWhy, isHand, perPackText, trainingOf, trainingText, trainingTyped, skillText, qcReportText, requestWords, roomLines, ROOM_CLEARANCE, type DeviationStatus, type EventKind, type Source, type Stored, type StepView, type Value } from '../shared/engine/index.js';
+import { batchText, batchView, deviations, exceptions, exceptionText, NOTE_EVENTS, deviationNumber, deviationText, fieldLabel, handFields, lateItems, lineQuantity, notYetText, followedBy, cutShort, terminatedText, TERMINATED_STATE, openSteps, PROVIDER_NAME, deviationStatusWords, stepTitle, unitName, countWords, headline, limitOf, withoutVerdict, statusWords, CERTIFICATE, handWhy, isHand, perPackText, trainingOf, trainingText, trainingTyped, skillText, qcReportText, requestWords, roomLines, ROOM_CLEARANCE, outOfLimitsThen, type DeviationStatus, type EventKind, type Source, type Stored, type StepView, type Value } from '../shared/engine/index.js';
 import type { LoadedBatch } from './routes/batches.js';
 import { Dec, roundedText } from '../shared/templates/index.js';
 import { pageFrame, plant, runs } from './pdf.js';
@@ -246,7 +246,7 @@ function valueLines(block: Block, v: StepView, who: (id: number | null) => strin
     return { stack: [
       { text: [...now, { text: '  CHANGED', bold: true, color: RED }], fontSize: 7.5 },
       ...changes.map((c) => ({ text: [{ text: 'was ' }, ...runs(valueText(c.was, stockUnit)).map((x) => ({ ...x, decoration: 'lineThrough' as const })),
-        ...runs(`${c.outOfLimits?.length ? ` · OUT OF LIMITS then (${c.outOfLimits.join('; ')}), changed before signing` : ''} · reason: ${c.reason} · ${who(c.person)}, ${plant(c.at)}`)], fontSize: 7, color: RED, margin: [8, 0, 0, 0] as [number, number, number, number] })),
+        ...runs(`${c.outOfLimits?.length ? ` · OUT OF LIMITS then (${outOfLimitsThen(c.outOfLimits, true)}), changed before signing` : ''} · reason: ${c.reason} · ${who(c.person)}, ${plant(c.at)}`)], fontSize: 7, color: RED, margin: [8, 0, 0, 0] as [number, number, number, number] })),
     ] } as Content;
   });
 }

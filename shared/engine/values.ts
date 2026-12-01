@@ -118,12 +118,28 @@ const NUMBER = /^[+-]?(\d+(\.\d*)?|\.\d+)$/;
  * step sets (one reading per needle or probe); not set, or not a whole number from 1 to 100, it is left unresolved and
  * the master check refuses the step.
  */
-export function stepFields(block: Block, step: Pick<Step, 'settings'>): BlockField[] {
+export function stepFields(block: Block, step: Pick<Step, 'settings'> & { name?: string }): BlockField[] {
+  // Loop round 5: a terminal sterilisation step takes only a steriliser of its process.
+  const process = block.id === 'terminal-sterilise' ? sterilisingProcess(step) : undefined;
   return block.fields.map((f) => {
+    if (process && f.kind === 'machine' && f.name === 'steriliser') return { ...f, process };
     if (typeof f.count !== 'string') return f;
     const n = Number(step.settings[f.count.slice(1)]);
     return Number.isInteger(n) && n >= 1 && n <= 100 ? { ...f, count: n } : f;
   });
+}
+/**
+ * The sterilising process of a terminal sterilisation step (loop round 5, 1 Dec 2026): its setting, else the words of its
+ * name ("Terminally sterilise the bottles (superheated water, 116 °C)"); dry heat by its medium; plain moist heat when
+ * neither says (any steriliser but dry heat).
+ */
+export function sterilisingProcess(step: Pick<Step, 'settings'> & { name?: string }): NonNullable<BlockField['process']> {
+  if (step.settings.medium === 'dry heat (sealed ampoules)') return 'dry heat';
+  const p = step.settings.process, name = (step.name ?? '').toLowerCase();
+  if (p === 'superheated water or water cascade' || (!p && /superheated|cascade|water[- ]spray/.test(name))) return 'superheated water';
+  if (p === 'steam-air mixture' || (!p && /steam[- ]air|air[- ]steam|air mixture|air overpressure/.test(name))) return 'steam-air mixture';
+  if (p === 'saturated steam' || (!p && /\bsteam\b/.test(name))) return 'saturated steam';
+  return 'moist heat';
 }
 /** Reads a typed value for a field (machine, room and timer values are the server's). */
 export function readValue(f: BlockField, raw: unknown, unit: string): Value | { error: string } {

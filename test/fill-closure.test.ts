@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { findBlock, latestBlock } from '../shared/blocks/index.js';
 import { askedFields, doneProblems, type StepView } from '../shared/engine/index.js';
 import { small } from './engine-fixture.js';
+import { masterChecks } from '../shared/master/checks.js';
 
 describe('fill, version 2: the closing checked every round is the master step\'s', () => {
   it('a new step takes version 2; version 1 stays for the recorded batches', () => {
@@ -32,5 +33,23 @@ describe('fill, version 2: the closing checked every round is the master step\'s
     const p = doneProblems(doc, v, new Date());
     expect(p).toContain('Ampoule tips sealed is not recorded');
     expect(p).not.toContain('Stoppers seated is not recorded');
+  });
+});
+
+// Loop round 5 (1 Dec 2026, TI260033): an ampoule fill with a seal check of a "crimp cap" passed the master check.
+describe('the seal check\'s closure matches the fill\'s closing', () => {
+  const closing = (closedBy: string, closure: string) => {
+    const doc = small([{ steps: [{ block: { id: 'fill', version: 2 }, settings: { closedBy, needles: '2' } }, { block: { id: 'seal-check', version: 3 }, settings: { closure } }] }]);
+    return masterChecks(doc).filter((p) => p.path.endsWith('.settings.closure')).map((p) => `${p.level} ${p.message}`);
+  };
+  it('an ampoule fill with a crimp cap is an error; with "ampoule tip" it passes', () => {
+    expect(closing('Ampoule tips sealed', 'crimp cap')).toEqual([expect.stringMatching(/^error The fill closes the units as "Ampoule tips sealed" \(ampoules have no closure.*names the closure "crimp cap": choose "ampoule tip"/)]);
+    expect(closing('Ampoule tips sealed', 'ampoule tip')).toEqual([]);
+  });
+  it('a vial or syringe fill needs its own closure, never an ampoule tip', () => {
+    expect(closing('Stoppers seated', 'crimp cap')).toEqual([]);
+    expect(closing('Stoppers seated', 'ampoule tip')).toHaveLength(1);
+    expect(closing('Plunger stoppers placed', 'cartridge crimp')).toEqual([]);
+    expect(closing('Plunger stoppers placed', 'crimp cap')).toHaveLength(1);
   });
 });

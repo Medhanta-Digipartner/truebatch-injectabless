@@ -530,6 +530,9 @@ export const terminalSterilise2: Block = {
       { name: 'probe3', label: 'Probe 3: temperatures from the printout', kind: 'number' as const, unit: '°C', count: '$readings', optional: true }]
     : [f]),
   settings: [...terminalSterilise.settings,
+    // Loop round 5 (1 Dec 2026, TI260034: a superheated-water step took a saturated-steam autoclave): the moist heat
+    // process; the steriliser is offered by it (from the step's name when not set: shared/engine/values.ts stepFields).
+    { name: 'process', label: 'Moist heat process (the steriliser offered; from the step name when not set)', kind: 'text', options: ['saturated steam', 'superheated water or water cascade', 'steam-air mixture'], optional: true },
     { name: 'readings', label: 'Temperature readings per probe', kind: 'number' }, { name: 'interval', label: 'Time between readings (e.g. "1 min")', kind: 'text' },
     { name: 'tref', label: 'Reference temperature (moist heat: 121.1 °C; dry heat: its own, e.g. 170 °C)', kind: 'text', optional: true },
     { name: 'zvalue', label: 'z-value (moist heat: 10 °C; dry heat: its own, e.g. 20 °C)', kind: 'text', optional: true }],

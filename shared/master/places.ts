@@ -9,7 +9,7 @@
 import { findBlock } from '../blocks/index.js';
 import { dispensingRooms, fitsType, isBalance, machineRefusal, type PickMachine, type PickRoom } from '../engine/picks.js';
 import { weighedLine } from '../engine/dispense.js';
-import { lineQuantity } from '../engine/values.js';
+import { lineQuantity, stepFields } from '../engine/values.js';
 import { Dec } from '../templates/index.js';
 import type { Problem } from './checks.js';
 import type { MasterDoc } from './schema.js';
@@ -26,7 +26,7 @@ export function placeChecks(doc: MasterDoc, md: PlaceData): Problem[] {
   const dispensing = dispensingRooms(doc, rooms);
   doc.stages.forEach((s, si) => s.steps.forEach((t, ti) => {
     const block = findBlock(t.block);
-    for (const f of block?.fields ?? []) {
+    for (const f of block ? stepFields(block, t) : []) {
       if (f.kind !== 'machine' || f.optional) continue;
       // A8: a balance for the formula quantity this step weighs (before any adjustment for the lot).
       const qty = isBalance(f) ? weighTarget(doc, { stage: si, sub: 1, step: ti, round: 1 }) : undefined;
