@@ -6,7 +6,7 @@ import { CERTIFICATE, PROVIDER_NAME, bulkIssueProblem, bulkLeft, clauses, readVa
 import { LOT_USABLE } from './links.js';
 import { coaRefusal, coaText, fieldRefusal, inProcessFit, inProcessText, inProcessUnit, isPick, requestWords, requestFits, resultRefusal, resultText, sameUnit, type Coa, type CoaFor, type QcResult } from '../shared/engine/lims.js';
 import type { LinkState } from '../shared/engine/links.js';
-import { emNoneText, emOfBatch, emProblems, emWindow, type EmRow } from '../shared/engine/em.js';
+import { batchRooms, emNoneText, emOfBatch, emProblems, emTyped, emWindow, type EmRow } from '../shared/engine/em.js';
 import type { StepEvent } from '../shared/engine/state.js';
 import { plantDate } from '../shared/plant-time.js';
 import { Dec } from '../shared/templates/index.js';
@@ -334,7 +334,7 @@ export async function batchEm(app: FastifyInstance, doc: MasterDoc, events: read
   const w = emWindow(doc, events, now);
   // Loop round 2 (1 Dec 2026): master data's grade of each room, so a grade A or B room without EM holds approval.
   const grades = w.rooms.length ? await app.master.rooms().then((rs) => Object.fromEntries(w.rooms.map((x) => [x, rs.find((r) => r.code.toLowerCase() === x.toLowerCase())?.grade ?? null])), () => ({})) : {};
-  const window = { ...w, grades };
+  const window = { ...w, grades, used: batchRooms(events) };
   if (!window.rooms.length || !window.from || !window.to) return { link: app.links.lims.linked ? 'ok' as LinkState : 'absent' as LinkState, pulled: false, window, rows: [] as EmRow[], problems: [] as string[] };
   const day = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: tz });
   const r = await app.links.lims.em(window.rooms, batchNo, day(window.from), day(window.to));
@@ -342,6 +342,7 @@ export async function batchEm(app: FastifyInstance, doc: MasterDoc, events: read
   const rows = r.value.filter((x) => emOfBatch(x, batchNo, window, tz));
   // Loop round 1: a terminally sterilised batch's filling room may have no EM sample in its window (routine monitoring
   // of a grade C room): nothing to read, so the review is typed as before, and the record says why (loop round 3).
-  if (window.filling && !rows.length) return { link: 'ok' as LinkState, pulled: false, window, rows, problems: [] as string[], none: emNoneText(window) };
+  // Loop round 5: never for a grade A or B filling room (emProblems holds approval until QLIMS has its samples).
+  if (emTyped(rows, window)) return { link: 'ok' as LinkState, pulled: false, window, rows, problems: [] as string[], none: emNoneText(window) };
   return { link: 'ok' as LinkState, pulled: true, window, rows, problems: emProblems(rows, window) };
 }

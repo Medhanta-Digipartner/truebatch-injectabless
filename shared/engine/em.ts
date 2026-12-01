@@ -23,7 +23,7 @@ export interface EmRow {
  * The batch's aseptic rooms and the time its aseptic stages ran (null: not started). `grades`: master data's grade of
  * each room (loop round 2, 1 Dec 2026), when read.
  */
-export interface EmWindow { rooms: string[]; from: string | null; to: string | null; filling?: boolean; grades?: Record<string, string | null> }
+export interface EmWindow { rooms: string[]; from: string | null; to: string | null; filling?: boolean; grades?: Record<string, string | null>; used?: string[] }
 
 /** Blocks that fill the product into its containers (a terminally sterilised product's EM window, below). */
 export const FILLING_BLOCKS = ['fill', 'fill-suspension', 'powder-fill', 'ffs-run'];
@@ -33,18 +33,20 @@ export const FILLING_BLOCKS = ['fill', 'fill-suspension', 'powder-fill', 'ffs-ru
  * is filled in (grade C, or B), so the window is its filling stages' (a stage with a filling step), read as for an
  * aseptic batch (`filling: true`; server/pull.ts batchEm types the review only when QLIMS has no sample of them).
  */
+/** The rooms a step event recorded (a machine's room, or the room itself). */
+const roomsOf = (e: StepEvent): string[] => Object.values((e.payload as { values?: Record<string, unknown> }).values ?? {}).flatMap((v) => {
+  const room = v && typeof v === 'object' && !Array.isArray(v) && 'itemId' in v ? (v as { room?: unknown }).room : undefined;
+  return typeof room === 'string' && room ? [room] : [];
+});
+/** Every room the batch used, in any stage (loop round 5: an EM sample QLIMS books to the batch counts only in one of them). */
+export const batchRooms = (events: readonly StepEvent[]): string[] => [...new Set(events.flatMap(roomsOf))].sort();
+
 export function emWindow(doc: MasterDoc, events: readonly StepEvent[], now: Date): EmWindow {
   const asepticStages = doc.stages.flatMap((s, i) => (s.aseptic ? [i] : []));
   const filling = !asepticStages.length;
   const aseptic = new Set(filling ? doc.stages.flatMap((s, i) => (s.steps.some((t) => FILLING_BLOCKS.includes(t.block.id)) ? [i] : [])) : asepticStages);
   const mine = events.filter((e) => aseptic.has(e.stage));
-  const rooms = new Set<string>();
-  for (const e of mine) {
-    for (const v of Object.values((e.payload as { values?: Record<string, unknown> }).values ?? {})) {
-      const room = v && typeof v === 'object' && !Array.isArray(v) && 'itemId' in v ? (v as { room?: unknown }).room : undefined;
-      if (typeof room === 'string' && room) rooms.add(room);
-    }
-  }
+  const rooms = new Set(mine.flatMap(roomsOf));
   const started = mine.filter((e) => e.kind === 'started').map((e) => e.at.getTime());
   const fill = filling && aseptic.size ? { filling: true } : {};
   if (!started.length) return { rooms: [...rooms].sort(), from: null, to: null, ...fill };
@@ -56,9 +58,13 @@ export function emWindow(doc: MasterDoc, events: readonly StepEvent[], now: Date
 const day = (iso: string, tz: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: tz });
 const same = (a: string | null | undefined, b: string) => (a ?? '').trim().toLowerCase() === b.trim().toLowerCase();
 
-/** Whether an em_v1 row is one of this batch's EM samples. */
+/**
+ * Whether an em_v1 row is one of this batch's EM samples. Loop round 5 (1 Dec 2026, TI260034: samples of RM-207 and
+ * RM-208 were booked to a batch that never used them and listed in its release decision): a sample QLIMS books to the
+ * batch counts only when it is of a room the batch used (`used`, every stage; the window's rooms when not given).
+ */
 export function emOfBatch(r: EmRow, batchNo: string, w: EmWindow, tz: string): boolean {
-  if (r.batchNumber) return same(r.batchNumber, batchNo);
+  if (r.batchNumber) return same(r.batchNumber, batchNo) && (!r.roomCode || [...w.rooms, ...(w.used ?? [])].some((x) => same(r.roomCode, x)));
   if (!w.from || !w.to || !w.rooms.some((x) => same(r.roomCode, x))) return false;
   if (r.sampledAt) { const t = new Date(r.sampledAt).getTime(); return t >= new Date(w.from).getTime() && t <= new Date(w.to).getTime(); }
   return !!r.takenOn && r.takenOn >= day(w.from, tz) && r.takenOn <= day(w.to, tz);
@@ -75,6 +81,13 @@ const gradeOf = (room: string, rows: readonly EmRow[], w: EmWindow): string | nu
   const m = g ? /^(?:grade\s*)?([A-D])\b/i.exec(g.trim()) : null;
   return m ? m[1]!.toUpperCase() : null;
 };
+/** The rooms of the window of grade A or B (master data's grade). */
+export const cleanRooms = (w: EmWindow, rows: readonly EmRow[] = []): string[] => w.rooms.filter((x) => { const g = gradeOf(x, rows, w); return g === 'A' || g === 'B'; });
+/**
+ * Whether QC types the EM review although QLIMS answers: a terminally sterilised batch whose filling rooms have no EM
+ * sample in its window, and none of them is grade A or B (loop round 5).
+ */
+export const emTyped = (rows: readonly EmRow[], w: EmWindow): boolean => !!w.filling && !rows.length && !cleanRooms(w).length;
 /** The rooms of the window with no EM sample of the batch. */
 const unsampled = (rows: readonly EmRow[], w: EmWindow) => w.rooms.filter((x) => !rows.some((r) => same(r.roomCode, x)));
 
@@ -84,6 +97,10 @@ const unsampled = (rows: readonly EmRow[], w: EmWindow) => w.rooms.filter((x) =>
  * other rooms): every grade A or B room the batch used must have EM samples in its window.
  */
 export function emProblems(rows: readonly EmRow[], w: EmWindow): string[] {
+  // Loop round 5 (1 Dec 2026, TI260033: grade B ampoule filling room RM-218 had no QLIMS EM point, and QC approval of the
+  // terminally sterilised batch took a typed EM review): a filling room of grade A or B is monitored in QLIMS, so approval
+  // waits for its samples; the review is typed only when every filling room is grade C or D (emTyped).
+  if (!rows.length && w.filling) return cleanRooms(w).map((room) => `QLIMS has no EM sample of ${room} (grade ${gradeOf(room, rows, w)}) for this batch: a grade A or B room the batch used is monitored in QLIMS, so QC approval waits for its samples (add the room's EM point to the EM plan in QLIMS if it is missing). A typed EM review is only for grade C or D rooms.`);
   if (!rows.length) return [`QLIMS has no EM samples of ${w.rooms.join(', ') || (w.filling ? 'the filling rooms' : 'the aseptic rooms')} for this batch yet: QC approval waits for them.`];
   const out: string[] = [];
   for (const room of unsampled(rows, w)) {

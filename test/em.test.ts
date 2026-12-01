@@ -43,7 +43,10 @@ describe('the EM rules (shared/engine/em.ts)', () => {
     expect(emOfBatch(row(), 'TI260001', w, TZ)).toBe(true);
     expect(emOfBatch(row({ roomCode: 'RM-999' }), 'TI260001', w, TZ)).toBe(false);
     expect(emOfBatch(row({ takenOn: '2026-11-19' }), 'TI260001', w, TZ)).toBe(false);
-    expect(emOfBatch(row({ batchNumber: 'ti260001', roomCode: 'RM-999' }), 'TI260001', w, TZ)).toBe(true);
+    expect(emOfBatch(row({ batchNumber: 'ti260001', takenOn: '2026-11-25' }), 'TI260001', w, TZ)).toBe(true);
+    // Loop round 5 (TI260034): booked to the batch, but of a room it never used: not the batch's; of a room its other stages used: the batch's.
+    expect(emOfBatch(row({ batchNumber: 'ti260001', roomCode: 'RM-999' }), 'TI260001', w, TZ)).toBe(false);
+    expect(emOfBatch(row({ batchNumber: 'ti260001', roomCode: 'RM-999' }), 'TI260001', { ...w, used: ['RM-301', 'RM-999'] }, TZ)).toBe(true);
     expect(emOfBatch(row({ batchNumber: 'TI260002' }), 'TI260001', w, TZ)).toBe(false);
     expect(emOfBatch(row({ sampledAt: '2026-11-18T05:00:00Z' }), 'TI260001', w, TZ)).toBe(true);
     // The same plant day, but taken after this batch's filling (another batch in the same room).
@@ -194,17 +197,21 @@ describe('QC approval of an aseptic batch with QLIMS linked: the EM is read from
     expect(pdf).toContain(`EM from QLIMS: 2 samples of RM-301`);
   });
 
-  it('TI-27 a sample QLIMS names for this batch is taken wherever it is; one named for another batch is not', async () => {
+  it('TI-27 a sample QLIMS names for this batch is taken on any day; one named for another batch is not; loop round 5: one of a room the batch never used is not', async () => {
     await t.owner.unsafe(`alter table ${L}.em_v1 add column sampled_at timestamptz, add column batch_number text`);
     try {
       const b = await batch();
-      const mine = await sample({ room: 'RM-555' });
+      const mine = await sample({ day: '2026-01-05' });
       await t.owner.unsafe(`update ${L}.em_v1 set batch_number = $1 where sample_number = $2`, [b.batchNo, mine]);
       const other = await sample();
       await t.owner.unsafe(`update ${L}.em_v1 set batch_number = 'TI269999' where sample_number = $1`, [other]);
+      // Loop round 5 (TI260034): samples of RM-207 and RM-208 booked to a batch that never used them were listed in its release.
+      const stray = await sample({ room: 'RM-555' });
+      await t.owner.unsafe(`update ${L}.em_v1 set batch_number = $1 where sample_number = $2`, [b.batchNo, stray]);
       const em = (await as('quinn', 'GET', `/api/batches/${b.id}/em`)).json() as Em;
       expect(em.rows.map((r) => r.sampleNumber)).toContain(mine);
       expect(em.rows.map((r) => r.sampleNumber)).not.toContain(other);
+      expect(em.rows.map((r) => r.sampleNumber)).not.toContain(stray);
     } finally { await t.owner.unsafe(`alter table ${L}.em_v1 drop column sampled_at, drop column batch_number`); }
   });
 
@@ -233,6 +240,19 @@ describe('QC approval of an aseptic batch with QLIMS linked: the EM is read from
     expect(em.rows.map((r) => r.sampleNumber)).toEqual([s]);
     expect((await approve(b, 'typed')).json()).toMatchObject({ error: 'invalid' });
     expect((await approve(b)).statusCode).toBe(200);
+  });
+
+  it('loop round 5: a terminal batch filled in a grade B room with no QLIMS EM sample waits for it; a typed review is refused', async () => {
+    await t.owner.unsafe(`delete from ${L}.em_v1`);
+    t.master.rooms_.push({ itemId: 'room-RM-301', code: 'RM-301', name: 'Ampoule filling room', version: 1, active: true, area: 'Filling', grade: 'B' });
+    try {
+      const b = await batch('terminal');
+      const em = (await as('quinn', 'GET', `/api/batches/${b.id}/em`)).json() as Em;
+      expect(em).toMatchObject({ pulled: true, problems: [expect.stringMatching(/^QLIMS has no EM sample of RM-301 \(grade B\) for this batch: a grade A or B room/)] });
+      expect((await approve(b, 'EM-26-333: no excursion')).json()).toMatchObject({ error: 'em_not_ready' });
+      await sample({ room: 'RM-301' });
+      expect((await approve(b)).statusCode).toBe(200);
+    } finally { t.master.rooms_.pop(); }
   });
 
   it('TI-27 QLIMS down: the EM review is typed, marked typed by hand', async () => {

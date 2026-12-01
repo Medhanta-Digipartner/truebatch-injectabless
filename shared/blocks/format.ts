@@ -46,6 +46,9 @@ export const fieldSchema = z.object({
   // machine (fix round 21 Nov 2026, A8): a capability the machine must have, named in master data's type or name (any
   // of these words, without case): an isolator filler is "Vial filling machine (isolator)".
   capability: z.array(z.string().regex(/^[a-z][a-z -]*$/)).optional(),
+  // machine (loop round 5): the sterilising process of the master step (shared/engine/picks.ts STERILISING): only a
+  // steriliser of that process is taken. Never in a block: the step's settings or name give it (stepFields).
+  process: z.enum(['saturated steam', 'superheated water', 'steam-air mixture', 'moist heat', 'dry heat']).optional(),
   // number: a QC result of this batch (from the QC report). While the LIMS link answers it is picked from the batch's
   // approved CoA in LIMS (result_v1, its reported figure); absent or down, typed by hand (shared/engine/lims.ts).
   // Round 42 (owner: in-process lab tests are picked from LIMS, not typed): 'in_process' is an in-process test done in

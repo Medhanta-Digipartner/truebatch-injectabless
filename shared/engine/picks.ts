@@ -67,6 +67,7 @@ export function machineRefusal(stage: Stage, f: BlockField, m: PickMachine, room
   if (!type && f.types?.length) return `${m.code} has no type in master data, so it is not offered as a ${f.label.toLowerCase()}`;
   if (f.notTypesWhy && f.notTypes?.some((w) => type.includes(w))) return `${m.code} is a ${type} (master data): ${f.notTypesWhy}`;
   if (!fitsType(f, m)) return `${m.code} is not a ${f.label.toLowerCase()} (master data: ${m.type ?? 'no type'})`;
+  if (f.process) { const no = processRefusal(f.process, m); if (no) return no; }
   if (f.capability?.length && !f.capability.some((w) => `${m.type ?? ''} ${m.name ?? ''}`.toLowerCase().includes(w))) {
     return `${m.code} is not a ${f.capability[0]} machine (master data: ${[m.type, m.name].filter(Boolean).join(', ') || 'no type'})`;
   }
@@ -77,6 +78,23 @@ export function machineRefusal(stage: Stage, f: BlockField, m: PickMachine, room
   if (!room) return `${m.code} stands in no room in master data, so it is not in a room this stage allows (${stage.roomTypes.join(', ')})`;
   if (roomRefusal(stage, room)) return `${m.code} stands in ${room.code}${room.area ? ` (${room.area})` : ''}, ${balance ? 'neither in a dispensing room of the master nor' : 'not'} in a room this stage allows (${stage.roomTypes.join(', ')}): the master names the rooms each stage runs in`;
   return null;
+}
+
+// Loop round 5 (1 Dec 2026, TI260034: "Terminally sterilise the bottles (superheated water, 116 °C)" took EQS-ATC-01, a
+// saturated-steam autoclave): a terminal steriliser is taken only for its own process, read from master data's type and
+// name ("Terminal steriliser (superheated water)").
+const SUPERHEATED = /superheated|cascade|water[- ]spray/, STEAM_AIR = /steam[- ]air|air[- ]steam|air mixture|air overpressure/, DRY = /dry heat|oven|hot air/, STEAM = /autoclave|steam/;
+const STERILISING: Record<NonNullable<BlockField['process']>, { fits: (t: string) => boolean; need: string }> = {
+  'superheated water': { fits: (t) => SUPERHEATED.test(t), need: 'a superheated-water step runs only in a superheated-water or water-cascade steriliser' },
+  'steam-air mixture': { fits: (t) => STEAM_AIR.test(t), need: 'a steam-air mixture step runs only in a steam-air mixture steriliser' },
+  'saturated steam': { fits: (t) => STEAM.test(t) && !SUPERHEATED.test(t) && !STEAM_AIR.test(t) && !DRY.test(t), need: 'a saturated-steam step runs only in a steam autoclave' },
+  'moist heat': { fits: (t) => !DRY.test(t), need: 'a moist heat step does not run in a dry heat steriliser or oven' },
+  'dry heat': { fits: (t) => DRY.test(t), need: 'a dry heat step runs only in a dry heat steriliser or oven' },
+};
+/** Why a steriliser does not fit the step's sterilising process (master data's type and name); null when it does. */
+export function processRefusal(process: NonNullable<BlockField['process']>, m: PickMachine): string | null {
+  const said = [m.type, m.name].filter(Boolean).join(', ');
+  return STERILISING[process].fits(said.toLowerCase()) ? null : `${m.code} (master data: ${said || 'no type'}): ${STERILISING[process].need}`;
 }
 
 /** Whether master data's type of a machine is one the field takes (any type when the field names none). */

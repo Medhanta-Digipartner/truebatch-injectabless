@@ -209,7 +209,20 @@ export function sterileChecks(doc: MasterDoc, ask: Ask, refuse: Refuse): void {
   }
   if (fills) need('qa-sample', 'The master takes the sterility and endotoxin samples where the release needs them (each sub-batch or load)', 'TI-26');
   if (fills && !ids.has('leak-test-100') && !ids.has('seal-check') && !ids.has('headspace-gas')) refuse('stages', 'The master closes and checks the containers (seal check or 100 % container-closure test)', 'TI-29');
-  if (fills) need('visual-inspect', 'Every filled unit is inspected (100 % visual inspection)', 'TI-30');
+  // Loop round 5 (1 Dec 2026, TI260033): an ampoule fill ("Ampoule tips sealed") with a seal check of a "crimp cap" passed,
+  // and the batch read "Check the ampoule tips (seals): crimp cap". The seal check's closure matches the fill's closing:
+  // an ampoule has no closure (its tip is checked), a vial a cap, a syringe or cartridge its own.
+  const CLOSURES: Record<string, string[]> = { 'Ampoule tips sealed': ['ampoule tip'], 'Stoppers seated': ['crimp cap', 'screw cap'], 'Plunger stoppers placed': ['cartridge crimp', 'screw cap'] };
+  const UNITS: Record<string, string> = { 'Ampoule tips sealed': 'ampoules have no closure: their sealed tips are checked', 'Stoppers seated': 'a stoppered vial is closed by a cap', 'Plunger stoppers placed': 'a syringe or cartridge is closed by its own cap or crimp' };
+  for (const f of steps.filter((y) => LIQUID_FILLS.includes(y.id) && typeof y.t.settings.closedBy === 'string')) {
+    const closedBy = f.t.settings.closedBy as string, allowed = CLOSURES[closedBy];
+    if (!allowed) continue;
+    for (const x of steps.filter((y) => y.id === 'seal-check' && typeof y.t.settings.closure === 'string' && y.t.settings.closure)) {
+      const closure = x.t.settings.closure as string;
+      if (!allowed.includes(closure)) refuse(`${x.path}.settings.closure`, `The fill closes the units as "${closedBy}" (${UNITS[closedBy]}), but this seal check names the closure "${closure}": choose ${allowed.map((a) => `"${a}"`).join(' or ')}, or change the fill's closing`, 'TI-29');
+    }
+  }
+  if (fills) need('visual-inspect','Every filled unit is inspected (100 % visual inspection)', 'TI-30');
   if (ids.has('lyo-cycle') && (!ids.has('lyo-load') || !ids.has('lyo-unload'))) refuse('stages', 'Freeze-drying has its loading and its stoppering and unloading with the cycle', 'TI-31');
   // Loop round 2 (1 Dec 2026): the unload step (version 2) no longer asks the capping time; the master limits the time from
   // the end of unloading to the end of capping (a time limit to a capping step: seal check) on the Process screen.
