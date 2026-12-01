@@ -6,6 +6,7 @@ import { findBlock, labelled, type Block } from '../shared/blocks/index.js';
 import { materialLines, type Step } from '../shared/master/schema.js';
 import { batchText, batchView, deviations, exceptions, exceptionText, NOTE_EVENTS, deviationNumber, deviationText, fieldLabel, handFields, lateItems, lineQuantity, notYetText, followedBy, cutShort, terminatedText, TERMINATED_STATE, openSteps, PROVIDER_NAME, deviationStatusWords, stepTitle, unitName, countWords, headline, limitOf, withoutVerdict, statusWords, CERTIFICATE, handWhy, isHand, perPackText, trainingOf, trainingText, trainingTyped, skillText, qcReportText, requestWords, roomLines, ROOM_CLEARANCE, type DeviationStatus, type EventKind, type Source, type Stored, type StepView, type Value } from '../shared/engine/index.js';
 import type { LoadedBatch } from './routes/batches.js';
+import { Dec, roundedText } from '../shared/templates/index.js';
 import { pageFrame, plant, runs } from './pdf.js';
 import { plantText } from '../shared/plant-time.js';
 
@@ -41,6 +42,11 @@ export function valueText(v: Value | undefined, stockUnit?: string): string {
   return plantText(v, true);
 }
 /** The value at the end of a worked line ("… = 10.152 kg"). */
+// Round 3 Liquids item 16 ("0.160 kg" in the formula table beside "0.16000 kg (target 0.1600 kg)"): a formula line's
+// batch quantity to the decimals of its weighing target (the balance's readability once weighed), at least 3 and 4
+// significant figures, as the step shows its target.
+export const batchQuantityText = (q: Stored, dp = 3) => (q.ok && q.unit === 'kg' ? roundedText(new Dec(q.value), q.unit, dp) : endOf(q));
+const decimalsOfFigure = (f: unknown) => (typeof f === 'string' ? /\.(\d+)$/.exec(f.trim())?.[1]?.length ?? 0 : 0);
 const endOf = (r: Stored) => (r.ok ? (typeof r.toWeigh === 'string' ? `${r.toWeigh} ${r.unit}` : /=\s*([^=;]+)$/.exec(r.shown)?.[1]?.trim() ?? `${r.value} ${r.unit}`) : '');
 // A formula line's role in words, never its key (owner, 17 Nov 2026).
 const ROLE: Record<string, string> = { api: 'API', excipient: 'Excipient', solvent: 'Solvent' };
@@ -124,7 +130,7 @@ export function batchRecordDoc(r: RecordInput, by: string, printedAt = new Date(
   if (!doc.pack) content.push(table([150, 90, 55, 80, '*'], ['Material', 'Role', `mg per ${h.batchUnit === 'units' ? 'unit' : 'mL'}`, 'Batch quantity', 'Lots and dispensed quantities'], doc.formula.map((l) => {
     const q = lineQuantity(doc, [], { stage: 0, sub: 1, step: 0, round: 1 }, l, false, {});
     const weighed = steps.filter((v) => Object.values(stepOf(v).settings).some((s) => typeof s === 'object' && 'formula' in s && s.formula === l.key && (findBlock(stepOf(v).block)?.gmp === 'weighing' || stepOf(v).block.id === 'device-assembly')));
-    return [small(`${l.code} · ${l.name}`), small(ROLE[l.role] ?? l.role), small(l.mg ?? 'q.s.'), small(endOf(q)),
+    return [small(`${l.code} · ${l.name}`), small(ROLE[l.role] ?? l.role), small(l.mg ?? 'q.s.'), small(batchQuantityText(q, Math.min(6, Math.max(3, ...weighed.map((v) => decimalsOfFigure(v.results.target?.ok ? v.results.target.toWeigh : undefined)))))),
       small(weighed.map((v) => {
         const net = v.results.net;
         if (!net) return `${notYet('weighed')} · ${stepName(v)}`;

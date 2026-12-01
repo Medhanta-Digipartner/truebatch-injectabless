@@ -271,7 +271,7 @@ describe('batch_requirement_v1: what each weighing step must dispense, read by M
       ['lactose', '1.1.1.1', 'MAT-002', 'excipient', null, 'kg', '0.5', null, false, 'compensating filler: worked out after the lines it compensates']]);
     // target_reason is the view's last column (columns are only ever added at the end).
     const cols = await t.owner.unsafe<{ name: string }[]>(`select attname as name from pg_attribute where attrelid = '${t.schema}_report.batch_requirement_v1'::regclass and attnum > 0 order by attnum`);
-    expect(cols.map((c) => c.name).slice(-7, -3)).toEqual(['dispensed', 'read_at', 'data_as_of', 'target_reason']);
+    expect(cols.map((c) => c.name).slice(-8, -4)).toEqual(['dispensed', 'read_at', 'data_as_of', 'target_reason']);
     expect(rows.map((r) => r.nominal_quantity)).toEqual([null, NOMINAL_API, NOMINAL_LAC]);
     expect(rows[0]).toMatchObject({ batch_number: b.batchNo, product_code: 'PRD-001', product_master_id: PRD, batch_status: 'IN_PRODUCTION', material_master_id: PVP,
       step_name: 'Binder solution › Weigh a material: Povidone K30' });
@@ -423,7 +423,15 @@ describe('the weighing step takes MMS\'s weighings (link on)', () => {
     expect((await stepOf(b.id, '1.1.0.1')).values.lot).toBe('API-OK');
     // undone_at and undo_reason are the view's last columns (columns are only ever added at the end).
     const cols = await t.owner.unsafe<{ name: string }[]>(`select attname as name from pg_attribute where attrelid = '${t.schema}_report.batch_requirement_v1'::regclass and attnum > 0 order by attnum`);
-    expect(cols.map((c) => c.name).slice(-4)).toEqual(['target_reason', 'undone_at', 'undo_reason', 'nominal_quantity']);
+    expect(cols.map((c) => c.name).slice(-5)).toEqual(['target_reason', 'undone_at', 'undo_reason', 'dispensing_rooms', 'nominal_quantity']);
+  });
+
+  it('round 3 (Liquids bug 12): batch_requirement_v1 has dispensing_rooms, the master\'s dispensing rooms (MMS weighs only on booths there)', async () => {
+    const b = await issue();
+    const [v] = await t.owner.unsafe<{ rooms: string[] | null }[]>(`select v.doc->'header'->'dispensingRooms' as rooms from ${t.schema}.batches b join ${t.schema}.master_versions v on v.id = b.master_version_id where b.id = ${b.id}`);
+    const rows = await published(b.batchNo) as unknown as { dispensing_rooms: string[] | null }[];
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) expect(r.dispensing_rooms).toEqual(v!.rooms ?? null);
   });
 
   it('MMS down: the weights are typed from the balance print, marked typed by hand; "Take from MMS" says MMS does not answer', async () => {
