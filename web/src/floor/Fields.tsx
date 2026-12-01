@@ -11,7 +11,7 @@ export interface QcPick { resultId: string; coaNumber: string | null; testName: 
  * Round 42: an in-process QC field (qc 'in_process') while LIMS answers: this step's lab request, the results that fit
  * the field (shared/engine/lims.ts inProcessFit) and, in words, why the others do not.
  */
-export interface InProcessPicks { request: string; offered: QcPick[]; refused: string[] }
+export interface InProcessPicks { request: string; offered: QcPick[]; refused: string[]; approved?: boolean }
 const FIGURE_WORD: Record<string, string> = { mean: 'mean', AV: 'AV' };
 
 /**
@@ -71,7 +71,10 @@ export function FieldInput({ f, unit, saved, picks = [], note, options = [], res
     input = <>
       {saved !== undefined && <div className="recorded"><span>{valueText(saved)}</span></div>}
       {inProcess.offered.length === 0
-        ? <p className="muted">Waiting for QLIMS: request {inProcess.request} (sample not yet approved).</p>
+        // Loop round 3 (B6): "not yet approved" only while QC has approved no report of this request.
+        ? <p className="muted">{inProcess.approved || inProcess.refused.length
+          ? `QLIMS request ${inProcess.request}: the approved report has no result for ${f.label}${inProcess.refused.length ? ' (why below)' : ''}; ask QC to check the in-process specification in QLIMS.`
+          : `Waiting for QLIMS: request ${inProcess.request} (sample not yet approved).`}</p>
         : (
           <div className="picks" role="group" aria-label={f.label}>
             {inProcess.offered.map((r) => (

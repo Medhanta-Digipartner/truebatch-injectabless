@@ -565,6 +565,36 @@ describe('an in-process result picked from QLIMS: content uniformity in two stag
   const key = '0.1.0.1';
   type CuStep = StepJson & { results: Record<string, { ok: boolean; decision?: string; stageReached?: string; shown?: string }> };
 
+  it('loop round 3 (B6): QLIMS reports the AV without a unit; the content uniformity result is offered and picked into the field in %', async () => {
+    const b = await issue([cuStep()]);
+    const req = `${b.batchNo}/${key}`;
+    await as('asha', 'POST', `/api/batches/${b.id}/steps/${key}/start`, {});
+    const before = (await (await as('asha', 'GET', `/api/batches/${b.id}/lims?request=${key}&units=%25`)).json()) as IpPicks & { approved: boolean };
+    expect(before).toMatchObject({ approved: false, results: [] });
+    const r = await inProcess(b.batchNo, req, { values: L1_PASS, reported: av(L1_PASS), figure: 'AV', unit: '' });
+    // B7 too: a unit encoded once (%25) is "%" after the query is decoded; never "URI malformed".
+    const once = await as('asha', 'GET', `/api/batches/${b.id}/lims?request=${key}&units=%25`);
+    expect(once.statusCode).toBe(200);
+    expect(((once.json()) as IpPicks & { approved: boolean })).toMatchObject({ approved: true, results: [expect.objectContaining({ resultId: r.resultId, figure: 'AV' })] });
+    expect((await ipPicks(b.id, key)).results.map((x) => x.resultId)).toEqual([r.resultId]);
+    expect((await recordAt(b.id, key, { results: { lims: r.resultId } })).statusCode).toBe(200);
+    const s = (await stepOf(b.id, key)) as CuStep;
+    expect(s.values.results).toEqual(L1_PASS.map((value) => ({ value, unit: '%' })));
+    expect(s.results.acceptance).toMatchObject({ ok: true, decision: 'pass' });
+  });
+
+  it('loop round 3 (B6): an approved report with no result for the field says so (approved), not "not yet approved"', async () => {
+    const b = await issue([cuStep()]);
+    await as('asha', 'POST', `/api/batches/${b.id}/steps/${key}/start`, {});
+    await inProcess(b.batchNo, `${b.batchNo}/${key}`, { reported: '2.1', unit: 'mg' });
+    expect(((await as('asha', 'GET', `/api/batches/${b.id}/lims?request=${key}&units=%25`)).json())).toMatchObject({ approved: true, results: [] });
+  });
+
+  it('loop round 3 (B7): the release results read takes a unit encoded once or twice, never a 500', async () => {
+    const b = await issue([cuStep()]);
+    for (const q of ['%25', '%2525', '%25,mg', '%E0%A4%A']) expect((await as('asha', 'GET', `/api/batches/${b.id}/lims?units=${q}`)).statusCode).toBe(200);
+  });
+
   it('TI-14 L1 fails ("test 20 more"); QLIMS keeps 30 values in the same result: the 20 more are values 11 to 30 and L2 is worked out', async () => {
     const b = await issue([cuStep()]);
     const req = `${b.batchNo}/${key}`;
