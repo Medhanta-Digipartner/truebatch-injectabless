@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Dec } from '../../shared/templates/core.js';
 import { c2Count, c3AllIndividual, c4Observation, t7Statistics } from '../../shared/templates/series.js';
 import { ok, refused } from './helpers.js';
 

@@ -6,7 +6,7 @@ import { parseId, requirePermission, type SessionUser } from '../auth.js';
 import { usableItem } from '../master.js';
 import { dispensingRooms, isBalance, machineRefusal, roomRefusal } from '../../shared/engine/picks.js';
 import { weighTarget } from '../../shared/engine/values.js';
-import { counts, pickRefusal, pickWords, WEIGHED, type Taken } from '../../shared/engine/dispense.js';
+import { atReadability, counts, pickRefusal, pickWords, WEIGHED, type Taken } from '../../shared/engine/dispense.js';
 import { dispenseChanged, dispenses, refreshRequirements, standingPickOf, takeFromMms, takenValues, weighs } from '../dispense.js';
 import { batchEm, handProblem, lineOf, MEDIA_FILL, mediaFillTyped, mfgDateProblem, pullBulk, pullCoa, pullInProcess, pullItem, pullLot, pullMediaFill, pullQcResult, pulledWords, usableCoas, usableInProcess, usableResults } from '../pull.js';
 import { SignError, authenticateSigner, contentHash, sign, signBody } from '../signatures.js';
@@ -925,7 +925,7 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
     const d = await dispenses(app, l.doc, key, l.batch.batchNo, v.events);
     if (d.state !== 'ok') return { link: d.state, lineKey: 'lineKey' in d ? d.lineKey : null, rows: [], problems: [] };
     const t = d.rows.some(counts) ? await takeFromMms(app, l.doc, key, v, l.batch.batchNo) : null;
-    return { link: 'ok', lineKey: d.lineKey, rows: d.rows, problems: t && !t.ok ? t.problems : [], ...(t?.ok ? { net: { value: t.take.net, unit: t.take.unit }, lot: t.take.lot } : {}) };
+    return { link: 'ok', lineKey: d.lineKey, rows: d.rows.map(atReadability), problems: t && !t.ok ? t.problems : [], ...(t?.ok ? { net: { value: t.take.net, unit: t.take.unit }, lot: t.take.lot } : {}) };
   });
 
   // The machines and rooms the Logbook has (their master-data ids), for the pick lists: while the link answers, only
