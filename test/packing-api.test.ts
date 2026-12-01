@@ -361,6 +361,8 @@ describe('a packing batch from the filled units of a released batch', () => {
     const [relAt] = await t.owner<{ at: Date }[]>`select at from batch_events where batch_id = ${id} and kind = 'released'`;
     expect(await t.owner.unsafe(`select released_at, released_by from ${t.schema}_report.packing_batch_v1 where coded_batch_number = 'TI260001'`))
       .toEqual([{ released_at: relAt!.at, released_by: 'QA1' }]);
+    // Loop round 5: the CoA QC approved it with, for MMS's FG lot (lot_v1.qc_report_ref).
+    expect((await t.owner.unsafe(`select coa_number from ${t.schema}_report.packing_batch_v1 where coded_batch_number = 'TI260001'`))[0]!.coa_number).toBe('QC-26-0101');
     // For the Logbook: the line used, as TrueBatch Injectables publishes its machines. For MMS: the packing materials issued,
     // per lot, in the material's unit, as TrueBatch Injectables publishes what it dispensed.
     const batchNo = (await loadBatch(t.sql, id))!.batch.batchNo;
@@ -400,8 +402,8 @@ describe('a packing batch from the filled units of a released batch', () => {
     expect(await t.owner.unsafe(`select distinct released_at, released_by from ${t.schema}_report.packing_batch_v1 where coded_batch_number = 'TI260004'`))
       .toEqual([{ released_at: null, released_by: null }]);
     // The release columns (17 Nov 2026) are appended after them, never reordered.
-    expect((await cols('packing_batch_v1')).split(', ').slice(-6)).toEqual(['shippers numeric', 'good_quantity numeric', 'good_unit text', 'yield_percent numeric',
-      'released_at timestamp with time zone', 'released_by text']);
+    expect((await cols('packing_batch_v1')).split(', ').slice(-7)).toEqual(['shippers numeric', 'good_quantity numeric', 'good_unit text', 'yield_percent numeric',
+      'released_at timestamp with time zone', 'released_by text', 'coa_number text']);
     expect(await t.owner.unsafe(`select distinct good_quantity, good_unit, yield_percent from ${t.schema}_report.packing_batch_v1 where coded_batch_number = 'TI260004'`))
       .toEqual([{ good_quantity: null, good_unit: 'packs', yield_percent: null }]);
   });
