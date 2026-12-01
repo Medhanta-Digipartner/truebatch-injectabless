@@ -220,7 +220,7 @@ export function ReleaseScreen({ me, id }: { me: Me; id: number }) {
               )}
             </>) : <label>QC report number<input value={reportNo} onChange={(e) => setReportNo(e.target.value)} maxLength={60} placeholder="e.g. QC-26-0042" /></label>}
             {product.packing ? <p className="why">Your signature means: the finished packed product was tested and complies with its specification, as in the QC report.</p> : <>
-              {em?.pulled ? <EmFromLims em={em} /> : <label>EM review of the batch (report numbers; the DIVE number of each action-limit excursion, or "no excursion")<input value={emReview} onChange={(e) => setEmReview(e.target.value)} maxLength={500} placeholder="e.g. EM-26-118, EM-26-119: no excursion" /></label>}
+              {em?.pulled ? <EmFromLims em={em} /> : <>{em?.none && <p className="muted small">{em.none}: type the EM review (add the room to the EM plan in QLIMS to read it from there).</p>}<label>EM review of the batch (report numbers; the DIVE number of each action-limit excursion, or "no excursion")<input value={emReview} onChange={(e) => setEmReview(e.target.value)} maxLength={500} placeholder="e.g. EM-26-118, EM-26-119: no excursion" /></label></>}
               <p className="why">Your signature means: the release tests meet the specification as in the QC report, including sterility (each sub-batch or load), bacterial endotoxins and the bioburden results; and the environmental monitoring of the batch was reviewed, every action-limit excursion with its deviation.</p></>}
             <button className="big primary" disabled={!reportNo.trim() || (!product.packing && (emPulled ? em!.problems.length > 0 : !emReview.trim()))} onClick={() => setSigning({ meaning: 'qc_approved', action: 'qc-approve' })}>Sign: QC approved</button>
           </div>
@@ -283,7 +283,7 @@ function Group({ title, empty, children }: { title: string; empty: string; child
 }
 
 /** The batch's EM samples as LIMS has them (GET /api/batches/:id/em), with why QC approval waits. */
-interface BatchEm { link: string; pulled: boolean; window: { rooms: string[]; from: string | null; to: string | null }; problems: string[];
+interface BatchEm { link: string; pulled: boolean; window: { rooms: string[]; from: string | null; to: string | null }; problems: string[]; none?: string;
   rows: { sampleNumber: string; pointCode: string | null; pointName: string | null; roomCode: string | null; grade: string | null; kind: string | null; takenOn: string | null;
     value: string | null; unit: string | null; limitText: string | null; level: string | null; excursionStatus: string | null; deviationNumber: string | null; decision: string | null }[] }
 function EmFromLims({ em }: { em: BatchEm }) {

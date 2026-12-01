@@ -18,7 +18,7 @@ export type BatchEventKind = (typeof BATCH_EVENT_KINDS)[number];
 // `returns`: what went back to stores unused of each lot the batch used (stock.ts returnsOf).
 // `source`: where QC approval's report number came from: an approved CoA of the batch in LIMS, or typed by hand (LIMS off or down).
 // `abandoned` (fix round 21 Nov 2026, A5): terminated by production before any step was recorded (it never started).
-export interface BatchEvent { id: number; kind: BatchEventKind; payload: { reportNo?: string; emReview?: string; note?: number; reason?: string; terminated?: boolean; abandoned?: boolean; returns?: Returned[]; source?: Source; em?: { shown: string }; emSource?: Source }; person: number; at: Date }
+export interface BatchEvent { id: number; kind: BatchEventKind; payload: { reportNo?: string; emReview?: string; note?: number; reason?: string; terminated?: boolean; abandoned?: boolean; returns?: Returned[]; source?: Source; em?: { shown: string }; emSource?: Source; emNone?: string }; person: number; at: Date }
 
 export const BATCH_STATUSES = ['in production', 'manufacturing complete', 'production approved', 'QC approved', 'released', 'rejected'] as const;
 export type BatchStatus = (typeof BATCH_STATUSES)[number];

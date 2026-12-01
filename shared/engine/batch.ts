@@ -39,8 +39,11 @@ export interface StepView extends Current {
  * the pack's materials never look alike.
  */
 export function stepTitle(doc: MasterDoc, st: Step): string {
-  if (st.name) return st.name;
   const block = findBlock(st.block);
+  // Loop round 3 (TI260030, D11): a seal check the master renames ("Cap the vials and check the seals") still names the
+  // master's closure, so every round of the record says which closure was checked.
+  const closure = block?.id === 'seal-check' && typeof st.settings.closure === 'string' ? st.settings.closure : undefined;
+  if (st.name) return closure && !st.name.toLowerCase().includes(closure.toLowerCase()) ? `${st.name}: ${closure}` : st.name;
   const line = Object.values(st.settings).find((v): v is { formula: string } => typeof v === 'object' && 'formula' in v);
   const m = line && materialLines(doc).find((l) => l.key === line.formula);
   if (m && block?.title) return block.title.replace('{material}', `${m.name} (${m.code})`);
@@ -48,7 +51,7 @@ export function stepTitle(doc: MasterDoc, st: Step): string {
   // A pack without a leaflet has its cartons checked, not a leaflet (owner, 17 Nov 2026).
   if (block?.id === 'carton-check' && doc.pack && !doc.pack.materials.some((x) => x.kind === 'leaflet')) return 'Carton check';
   // Loop round 2 (1 Dec 2026): the seal check (version 3) names the master's closure.
-  if (block?.id === 'seal-check' && typeof st.settings.closure === 'string') return `${block.name}: ${st.settings.closure}`;
+  if (closure) return `${block!.name}: ${closure}`;
   return [block?.name ?? st.key, what].filter(Boolean).join(': ');
 }
 /** The fields a step asks for: a pack without a leaflet is not asked about a leaflet. */
@@ -114,33 +117,58 @@ const plus = (t: Date, minutes: number) => new Date(t.getTime() + minutes * MINU
 // Demo only: a 'demo_wait_skipped' event satisfies its timer's wait: the timer is due from the skip and never late.
 const skipOf = (events: readonly StepEvent[], id: string) => events.find((e) => e.kind === 'demo_wait_skipped' && e.payload.timer === id);
 const skipped = (e: StepEvent | undefined) => (e ? { skipped: { person: e.person, at: e.at } } : {});
-/** Demo only: a wait that can be skipped now (running and not skipped yet). */
 /**
  * Loop round 2 (1 Dec 2026, TI260027: a 2,880 min freeze-drying cycle signed in the minute its loading finished): the
  * phases of a freeze-drying cycle from its printout run after the freeze-dryer was loaded, so the cycle step is finished
  * no sooner than the end of loading (the loading step's "Loading finished at", else its signing) plus the phases' total.
- * Null when there is nothing to compare yet (no phase times, no loading step of the stage signed).
+ * Loop round 3 (TI260029: a 60 min terminal sterilisation load signed 1 minute after the step started): a sterilisation
+ * load (terminal sterilisation, or items and equipment) is finished no sooner than its start plus the longest of the
+ * recorded exposure time, the cycle's phases (from the printout) and the time its temperature readings span
+ * (readings x the time between them). Null when there is nothing to compare yet (no times recorded, or not started).
  */
-export function cycleWait(doc: MasterDoc, events: readonly StepEvent[], v: Pick<StepView, 'key' | 'values'>): { from: Date; at: Date; minutes: number } | null {
+export function cycleWait(doc: MasterDoc, events: readonly StepEvent[], v: Pick<StepView, 'key' | 'values'> & { events?: readonly StepEvent[] }): CycleWait | null {
   const stage = doc.stages[v.key.stage];
-  if (stage?.steps[v.key.step]?.block.id !== 'lyo-cycle' || !Array.isArray(v.values.phaseMinutes)) return null;
+  const step = stage?.steps[v.key.step];
+  const id = step?.block.id;
+  if (!stage || !step) return null;
+  if (id === 'lyo-cycle') {
+    const total = minutesOf(v.values.phaseMinutes);
+    const ti = stage.steps.findIndex((t) => t.block.id === 'lyo-load');
+    const load = ti < 0 ? [] : events.filter((e) => e.stage === v.key.stage && e.sub === v.key.sub && e.step === ti);
+    const done = earliest(load, 'done');
+    if (!done || !total) return null;
+    const typed = currentValues(load).values.loadedAt;
+    const at = typeof typed === 'string' ? new Date(typed) : null;
+    const from = at && !Number.isNaN(at.getTime()) && at < done ? at : done;
+    return { kind: 'lyo', from, at: plus(from, total), minutes: total };
+  }
+  if (id !== 'terminal-sterilise' && id !== 'sterilise') return null;
+  const started = earliest(v.events ?? [], 'started');
+  // The readings of a probe span (readings - 1) intervals (the first is taken at the start of the printout's time).
+  const interval = minutesOf(typeof step.settings.interval === 'string' ? quantityOf(step.settings.interval) : undefined);
+  const readings = Math.max(0, ...['probe1', 'probe2', 'probe3'].map((n) => (Array.isArray(v.values[n]) ? (v.values[n] as unknown[]).length : 0)));
+  const minutes = Math.max(minutesOf(v.values.exposure) ?? 0, minutesOf(v.values.phaseMinutes) ?? 0, interval && readings > 1 ? interval * (readings - 1) : 0);
+  if (!started || !minutes) return null;
+  return { kind: 'load', from: started, at: plus(started, minutes), minutes };
+}
+export interface CycleWait { kind: 'lyo' | 'load'; from: Date; at: Date; minutes: number }
+/** "3 min" (a master setting) as a recorded quantity. */
+const quantityOf = (text: string) => { const m = /^\s*(\d+(?:\.\d+)?)\s*(\S+)\s*$/.exec(text); return m ? { value: m[1], unit: m[2] } : undefined; };
+/** A recorded time (or a list of times, added up) in minutes; null when there is none or it is not a time. */
+function minutesOf(x: unknown): number | null {
+  const list = Array.isArray(x) ? x : x === undefined ? [] : [x];
+  if (!list.length) return null;
   const min = findUnit('min')!;
   let total = new Dec(0);
-  for (const q of v.values.phaseMinutes) {
-    const u = findUnit(q.unit);
-    if (!u || u.kind !== 'time' || !/^\d+(\.\d+)?$/.test(q.value)) return null;
+  for (const q of list as { value?: unknown; unit?: unknown }[]) {
+    const u = typeof q?.unit === 'string' ? findUnit(q.unit) : undefined;
+    if (!u || u.kind !== 'time' || typeof q.value !== 'string' || !/^\d+(\.\d+)?$/.test(q.value)) return null;
     total = total.plus(convert(new Dec(q.value), u, min));
   }
-  const ti = stage.steps.findIndex((t) => t.block.id === 'lyo-load');
-  const load = ti < 0 ? [] : events.filter((e) => e.stage === v.key.stage && e.sub === v.key.sub && e.step === ti);
-  const done = earliest(load, 'done');
-  if (!done || total.isZero()) return null;
-  const typed = currentValues(load).values.loadedAt;
-  const at = typeof typed === 'string' ? new Date(typed) : null;
-  const from = at && !Number.isNaN(at.getTime()) && at < done ? at : done;
-  return { from, at: plus(from, total.toNumber()), minutes: total.toNumber() };
+  return total.isZero() ? null : total.toNumber();
 }
 
+/** Demo only: a wait that can be skipped now (running and not skipped yet). */
 export const skippable = (t: { state: Timer['state']; skipped?: unknown }) => !t.skipped && (t.state === 'running' || t.state === 'due soon');
 /** Demo only: the step a skip is recorded on: the step that waits (a periodic check: the round that started it). */
 export const skipKey = (t: Pick<Timer, 'kind' | 'key'>): StepKey => (t.kind === 'periodic' ? { ...t.key, round: t.key.round - 1 } : t.key);
@@ -401,6 +429,23 @@ export function undoRefusal(doc: MasterDoc, events: readonly StepEvent[], key: S
   return next || used ? 'A later step has been recorded after this weighing: it cannot be undone now. Correct the value with a reason, or raise a deviation.' : null;
 }
 
+/**
+ * Loop round 3 (TI260029: "Adjusting solution: none" was accepted with "Volume added this round: 1.0 mL"): values of
+ * one step that contradict each other, in plain words (none: they agree). The pH adjustment: no solution means nothing
+ * was added (0 mL or empty); a volume added means a solution was picked; a solution picked means a volume was added.
+ * Refused when the values are recorded and when the step is signed.
+ */
+export function valueConflicts(blockId: string, values: Readonly<Record<string, unknown>>): string[] {
+  if (blockId !== 'ph-adjust') return [];
+  const solution = typeof values.solution === 'string' ? values.solution : undefined;
+  const q = values.added as { value?: unknown; unit?: unknown } | undefined;
+  const added = q && typeof q.value === 'string' && Number.isFinite(Number(q.value)) ? Number(q.value) : undefined;
+  const volume = q ? `${String(q.value)} ${String(q.unit ?? '')}`.trim() : '';
+  if (solution === 'none' && added !== undefined && added > 0) return [`Adjusting solution "none" with ${volume} added this round: pick the solution that was added, or record 0 mL when nothing was added.`];
+  if (solution && solution !== 'none' && added === 0) return [`Adjusting solution "${solution}" with 0 mL added this round: record the volume added, or pick "none" when nothing was added.`];
+  return [];
+}
+
 /** Why the performer cannot sign the step as done now; empty when they can. */
 export function doneProblems(doc: MasterDoc, all: StepView, now: Date, batchEvents: readonly StepEvent[] = []): string[] {
   // A7: an undone weighing is recorded again: only what came after counts (the start keeps its time).
@@ -413,6 +458,7 @@ export function doneProblems(doc: MasterDoc, all: StepView, now: Date, batchEven
   for (const f of [...labelled(block.fields, st.settings), ...handFields(block.fields, v.source)]) if (!f.optional && v.values[f.name] === undefined) p.push(`${f.label} is not recorded`);
   for (const label of limitedMissing(doc, v)) p.push(`${label} is not recorded: the master sets its limits`);
   for (const r of Object.values(v.results)) if (!r.ok) p.push(r.message);
+  p.push(...valueConflicts(st.block.id, v.values));
   // A value of the lot (its use-by date, "released", a certificate value) recorded before the step's current lot is the
   // previous lot's: recorded again for this lot before the step is signed (a lot typed by hand after an MMS lot).
   const setAt = (k: string) => v.events.filter((e) => (e.kind === 'value' || e.kind === 'corrected') && e.payload.values && k in e.payload.values).map((e) => e.id).at(-1);
@@ -455,7 +501,9 @@ export function doneProblems(doc: MasterDoc, all: StepView, now: Date, batchEven
   }
   const cycle = cycleWait(doc, batchEvents, v);
   if (cycle && now < cycle.at && !skipOf(v.events, `cycle:${v.id}`)) {
-    p.push(`The phases of the cycle add up to ${cycle.minutes.toLocaleString('en-IN')} min and run after loading finished (${plantClock(cycle.from)}): the cycle can be recorded as done from ${plantClock(cycle.at)}. Check the phase times against the printout.`);
+    p.push(cycle.kind === 'lyo'
+      ? `The phases of the cycle add up to ${cycle.minutes.toLocaleString('en-IN')} min and run after loading finished (${plantClock(cycle.from)}): the cycle can be recorded as done from ${plantClock(cycle.at)}. Check the phase times against the printout.`
+      : `The sterilisation cycle takes ${cycle.minutes.toLocaleString('en-IN')} min (exposure time, cycle phases or temperature readings of the printout) from the start of this step (${plantClock(cycle.from)}): the load can be recorded as done from ${plantClock(cycle.at)}. Check the times against the printout.`);
   }
   return p;
 }
@@ -472,7 +520,8 @@ export function timers(doc: MasterDoc, events: readonly StepEvent[], now: Date):
     if (cycle) {
       const skip = skipOf(v.events, `cycle:${v.id}`);
       const at = skip?.at ?? cycle.at;
-      out.push({ id: `cycle:${v.id}`, kind: 'minimum', key: v.key, label: `Freeze-drying cycle of “${stepTitle(doc, st)}” (${cycle.minutes.toLocaleString('en-IN')} min of phases from the end of loading)`,
+      out.push({ id: `cycle:${v.id}`, kind: 'minimum', key: v.key, label: cycle.kind === 'lyo' ? `Freeze-drying cycle of “${stepTitle(doc, st)}” (${cycle.minutes.toLocaleString('en-IN')} min of phases from the end of loading)`
+          : `Sterilisation cycle of “${stepTitle(doc, st)}” (${cycle.minutes.toLocaleString('en-IN')} min from the start of the step)`,
         from: cycle.from, at, state: skip || now >= at ? 'due' : 'running', ...skipped(skip) });
     }
     if (st.minMinutes && v.state === 'in_progress' && !v.events.some((e) => e.kind === 'done')) {

@@ -30,7 +30,7 @@ describe('loop round 2 (Injectables)', () => {
     const events: StepEvent[] = [{ ...ev('started', '0.1.0.1'), at: at(0) }, { ...ev('done', '0.1.0.1'), at: at(30) }, { ...ev('started', '0.1.1.1'), at: at(31) },
       { ...ev('value', '0.1.1.1', { payload: { values: { phaseMinutes: phases } } }), at: at(31) }];
     const view = (now: Date, es = events) => openSteps(doc, es, now).steps.find((s) => s.id === '0.1.1.1')!;
-    expect(cycleWait(doc, events, view(at(31)))).toEqual({ from: at(30), at: at(30 + 2880), minutes: 2880 });
+    expect(cycleWait(doc, events, view(at(31)))).toEqual({ kind: 'lyo', from: at(30), at: at(30 + 2880), minutes: 2880 });
     expect(doneProblems(doc, view(at(31)), at(31), events)).toContain(`The phases of the cycle add up to 2,880 min and run after loading finished (${plantClock(at(30))}): the cycle can be recorded as done from ${plantClock(at(2910))}. Check the phase times against the printout.`);
     expect(doneProblems(doc, view(at(2910)), at(2910), events).some((p) => p.startsWith('The phases of the cycle'))).toBe(false);
     // The wait is a timer a demo may skip.

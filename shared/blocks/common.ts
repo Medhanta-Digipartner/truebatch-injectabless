@@ -320,7 +320,10 @@ export const sterilise: Block = {
   id: 'sterilise', version: 1, name: 'Sterilise items or equipment', checker: true,
   instruction: 'Load as the validated load pattern, run the validated cycle, and check the printout, indicators and the load before unloading into the grade shown.',
   fields: [
-    { name: 'steriliser', label: 'Steriliser', kind: 'machine', types: ['autoclave', 'steriliser', 'sterilizer', 'oven', 'sip'] },
+    // Loop round 3 (TI260030: "Sterilise the stoppers" took EQS-TST-01, a superheated-water terminal steriliser): a
+    // steriliser made for filled, sealed containers is not offered for items, parts or equipment (master data's type).
+    { name: 'steriliser', label: 'Steriliser', kind: 'machine', types: ['autoclave', 'steriliser', 'sterilizer', 'oven', 'sip'], notTypes: ['terminal', 'superheated', 'cascade', 'air mixture'],
+      notTypesWhy: 'a terminal, superheated-water, water-cascade or steam-air steriliser is for filled, sealed containers. Items, parts and equipment need a saturated-steam autoclave with air removal, dry heat or SIP' },
     text('loadId', 'Load ID'), yes('pattern', 'Load pattern as validated'), text('printout', 'Cycle printout reference'),
     num('exposure', 'Time at sterilising temperature', 'min'), num('lowest', 'Lowest probe temperature in exposure', '°C'),
     yes('indicator', 'Chemical indicator passed'), text('bi', 'Biological indicator ID (result later)', true),

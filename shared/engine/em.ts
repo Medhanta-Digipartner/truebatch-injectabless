@@ -110,3 +110,13 @@ export function emText(rows: readonly EmRow[], w: EmWindow): string {
     + (none.length ? `no sample of ${none.map((x) => { const g = gradeOf(x, rows, w); return g ? `${x} (grade ${g})` : x; }).join(', ')}; ` : '')
     + (ex.length ? `${ex.length} excursion${ex.length === 1 ? '' : 's'}: ${ex.map((r) => `${r.sampleNumber} ${(r.level ?? '').toLowerCase()} ${r.value ?? ''}${r.unit ? ` ${r.unit}` : ''}${r.deviationNumber ? ` (${r.deviationNumber})` : ''}`).join(', ')}` : 'no excursion');
 }
+
+/**
+ * Loop round 3 (TI260029, a terminally sterilised batch filled in grade C room RM-219 only): QLIMS answers but has no
+ * EM sample of the batch's filling rooms in its window, so QC types the EM review. Said on the release screen and kept
+ * with the approval, so the record says why the review was typed.
+ */
+export function emNoneText(w: EmWindow): string {
+  const rooms = w.rooms.map((x) => { const g = gradeOf(x, [], w); return g ? `${x} (grade ${g})` : x; }).join(', ') || 'the filling rooms';
+  return `QLIMS has no EM sample of ${rooms} for this batch`;
+}

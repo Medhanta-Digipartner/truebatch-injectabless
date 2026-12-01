@@ -218,7 +218,7 @@ export function batchRecordDoc(r: RecordInput, by: string, printedAt = new Date(
   content.push(heading('Release decision'));
   const decisions = batchEvents.filter((b) => !NOTE_EVENTS.includes(b.kind));
   content.push(decisions.length ? { stack: decisions.map((b) => small(b === ended ? endedText! :
-    `${MEANING[b.kind] ?? b.kind}: ${b.personName}, ${plant(b.at)}${b.payload.reportNo ? ` · ${plantText(qcReportText(b.payload), true)}` : ''}${b.payload.emReview ? ` · EM review: ${b.payload.emReview}${isHand(b.payload.emSource) ? ` (typed by hand: ${handWhy(b.payload.emSource)})` : ''}` : ''}${b.payload.em ? ` · ${b.payload.em.shown}` : ''}${b.payload.reason ? ` · reason: ${b.payload.reason}` : ''}`,
+    `${MEANING[b.kind] ?? b.kind}: ${b.personName}, ${plant(b.at)}${b.payload.reportNo ? ` · ${plantText(qcReportText(b.payload), true)}` : ''}${b.payload.emReview ? ` · EM review: ${b.payload.emReview}${isHand(b.payload.emSource) ? ` (typed by hand: ${handWhy(b.payload.emSource)})` : b.payload.emNone ? ` (typed by hand: ${b.payload.emNone})` : ''}` : ''}${b.payload.em ? ` · ${b.payload.em.shown}` : ''}${b.payload.reason ? ` · reason: ${b.payload.reason}` : ''}`,
     { fontSize: 9, bold: b.kind === 'released' || b.kind === 'rejected', color: b.kind === 'rejected' ? RED : undefined, margin: [0, 0, 0, 2] })) }
     : { text: `No decision yet: the batch is ${statusWords(view.status, !!doc.pack)}.`, italics: true, fontSize: 9 });
   if (view.status !== 'released' && view.status !== 'rejected') content.push(small(`This copy was made while the batch is ${statusWords(view.status, !!doc.pack)}: it is not a released record.`, { color: RED, margin: [0, 4, 0, 0] }));

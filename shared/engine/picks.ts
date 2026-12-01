@@ -65,6 +65,7 @@ export function machineRefusal(stage: Stage, f: BlockField, m: PickMachine, room
   if (!balance && stage.machineTypes.length && !among(stage.machineTypes, m.type)) return `${m.code} is not one of the machine types this stage allows (${stage.machineTypes.join(', ')})`;
   const type = (m.type ?? '').toLowerCase();
   if (!type && f.types?.length) return `${m.code} has no type in master data, so it is not offered as a ${f.label.toLowerCase()}`;
+  if (f.notTypesWhy && f.notTypes?.some((w) => type.includes(w))) return `${m.code} is a ${type} (master data): ${f.notTypesWhy}`;
   if (!fitsType(f, m)) return `${m.code} is not a ${f.label.toLowerCase()} (master data: ${m.type ?? 'no type'})`;
   if (f.capability?.length && !f.capability.some((w) => `${m.type ?? ''} ${m.name ?? ''}`.toLowerCase().includes(w))) {
     return `${m.code} is not a ${f.capability[0]} machine (master data: ${[m.type, m.name].filter(Boolean).join(', ') || 'no type'})`;

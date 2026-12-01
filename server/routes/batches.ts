@@ -990,7 +990,7 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
           const emPayload = em?.pulled ? { em: { shown: emText(em.rows, em.window), rooms: em.window.rooms, from: em.window.from, to: em.window.to,
             samples: em.rows.map((r) => ({ sample: r.sampleNumber, point: r.pointName ?? r.pointCode, room: r.roomCode, grade: r.grade, kind: r.kind, takenOn: r.takenOn,
               value: r.value, unit: r.unit, level: r.level, excursion: r.excursionStatus, deviation: r.deviationNumber })) } }
-            : em && em.link !== 'ok' ? { emSource: { from: 'hand' as const, link: 'lims' as const, state: em.link } } : {};
+            : em && em.link !== 'ok' ? { emSource: { from: 'hand' as const, link: 'lims' as const, state: em.link } } : em?.none ? { emNone: em.none } : {};
           // Terminate: what went back to stores unused of each lot the batch used; material_use_v1 gives it back to MMS.
           const issued = action === 'terminate' || action === 'abandon' ? issuedLots(l.doc, openSteps(l.doc, l.events, l.now).steps) : [];
           // Abandoned: nothing was used, so all of it went back (packing: the bulk tablets issued at issue).

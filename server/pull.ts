@@ -6,7 +6,7 @@ import { CERTIFICATE, PROVIDER_NAME, bulkIssueProblem, bulkLeft, clauses, readVa
 import { LOT_USABLE } from './links.js';
 import { coaRefusal, coaText, fieldRefusal, inProcessFit, inProcessText, isPick, requestFits, resultRefusal, resultText, sameUnit, type Coa, type CoaFor, type QcResult } from '../shared/engine/lims.js';
 import type { LinkState } from '../shared/engine/links.js';
-import { emOfBatch, emProblems, emWindow, type EmRow } from '../shared/engine/em.js';
+import { emNoneText, emOfBatch, emProblems, emWindow, type EmRow } from '../shared/engine/em.js';
 import type { StepEvent } from '../shared/engine/state.js';
 import { plantDate } from '../shared/plant-time.js';
 import { Dec } from '../shared/templates/index.js';
@@ -338,7 +338,7 @@ export async function batchEm(app: FastifyInstance, doc: MasterDoc, events: read
   if (r.state !== 'ok') return { link: r.state, pulled: false, window, rows: [] as EmRow[], problems: [] as string[] };
   const rows = r.value.filter((x) => emOfBatch(x, batchNo, window, tz));
   // Loop round 1: a terminally sterilised batch's filling room may have no EM sample in its window (routine monitoring
-  // of a grade C room): nothing to read, so the review is typed as before.
-  if (window.filling && !rows.length) return { link: 'ok' as LinkState, pulled: false, window, rows, problems: [] as string[] };
+  // of a grade C room): nothing to read, so the review is typed as before, and the record says why (loop round 3).
+  if (window.filling && !rows.length) return { link: 'ok' as LinkState, pulled: false, window, rows, problems: [] as string[], none: emNoneText(window) };
   return { link: 'ok' as LinkState, pulled: true, window, rows, problems: emProblems(rows, window) };
 }

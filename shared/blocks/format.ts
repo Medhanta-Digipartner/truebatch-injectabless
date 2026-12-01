@@ -41,6 +41,8 @@ export const fieldSchema = z.object({
   // with one of the notTypes words is not taken (a QC lab "Analytical balance" is not a dispensing balance).
   types: z.array(z.string().regex(/^[a-z][a-z ]*$/)).optional(),
   notTypes: z.array(z.string().regex(/^[a-z][a-z ]*$/)).optional(),
+  // machine (loop round 3): why a type with a notTypes word is not taken, said when such a machine is refused.
+  notTypesWhy: z.string().min(1).optional(),
   // machine (fix round 21 Nov 2026, A8): a capability the machine must have, named in master data's type or name (any
   // of these words, without case): an isolator filler is "Vial filling machine (isolator)".
   capability: z.array(z.string().regex(/^[a-z][a-z -]*$/)).optional(),
