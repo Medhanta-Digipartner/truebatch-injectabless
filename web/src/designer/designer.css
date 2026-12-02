@@ -198,6 +198,8 @@ td.num { display: table-cell; max-width: none; }
 .formula-table th { padding: 10px; }
 .step-settings > select, .d-section > select { max-width: 100%; }
 .formula-table select[aria-label^='Role'] { max-width: 11em; }
+/* Screen round part 3 (D6, port of TrueBatch Tablets): "Vehicle or removed" shown whole at 1366 px (it was cut at 11em). */
+.formula-table select[aria-label^='Role'] { max-width: none; min-width: 12em; }
 .formula-table select[aria-label^='Place'] { max-width: 10em; }
 .formula-table td .link { font-size: 0.85rem; text-align: left; min-height: 0; padding: 2px 0; }
 .formula-table td, .formula-table th { padding-left: 8px; padding-right: 8px; }

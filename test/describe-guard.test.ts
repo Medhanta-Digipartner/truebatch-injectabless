@@ -176,6 +176,8 @@ function fullInjection(): MasterDoc {
   // The salt line's label basis, answered with a reason.
   const q = masterChecks(doc).find((p) => p.question?.key === 'label-basis/api')!;
   doc.answers = { 'label-basis/api': { about: q.message, choice: q.question!.options[0]!, reason: 'As on the label.' } };
+  // Screen round part 3 (D8): the name of a removed line, kept.
+  doc.removed = { 'line:old-api': 'Oldol' };
   return masterSchema.parse(doc);
 }
 

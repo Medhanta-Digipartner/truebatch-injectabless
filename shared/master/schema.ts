@@ -225,9 +225,16 @@ export const masterSchema = z.object({
   timeLimits: z.array(timeLimitSchema).max(50).optional(),
   pack: packSchema.optional(),
   containers: z.array(containerSchema).max(30).optional(),
+  // Screen round part 3 (D8): the names of removed lines, containers, packing materials, stages and steps ("line:<key>",
+  // "stage:<key>", "step:<stage>/<step>"), kept when they are removed, so a reference left to one is named, not keyed.
+  removed: z.record(z.string().max(90), z.string().max(300)).optional(),
 }).strict();
 
 export type MasterDoc = z.infer<typeof masterSchema>;
+
+/** A removed item in words: its name when the draft kept it (D8), else its key; then "(removed)". */
+export const goneWords = (doc: Pick<MasterDoc, 'removed'> | undefined, kind: 'line' | 'stage' | 'step', key: string): string =>
+  `${doc?.removed?.[`${kind}:${key}`] ?? key.split('/').at(-1)} (removed)`;
 export type Stage = z.infer<typeof stageSchema>;
 export type Step = z.infer<typeof stepSchema>;
 export type FormulaLine = z.infer<typeof lineSchema>;

@@ -384,12 +384,15 @@ describe('TI-12 MMS: only released, in-date lots of the material; certificate va
 
   // Loop round 2 (1 Dec 2026, TC260014): MMS dispensed another lot than the one first chosen on the unsigned step.
   it('TI-12 a new lot without a certificate value the line does not use: accepted, the previous lot\'s value goes with it', async () => {
+    // The API not adjusted for the lot, so the LOD is not used (screen round part 3: an adjusted line is weighed adjusted,
+    // the master check refuses its plain quantity; the filler compensates nothing then).
     const d = granulation();
     const w = d.stages[0]!.steps[0]!;
     d.stages[0]!.steps[0] = { ...w, settings: { ...w.settings, target: { formula: (w.settings.target as { formula: string }).formula } } };
+    d.formula = d.formula.map(({ adjust: _, ...l }) => l);
     const c = await issue(d);
     await act('asha', c.id, '0.1.0.1', 'start');
-    expect((await record(c.id, '0.1.0.1', { lot: 'API-OK' })).statusCode).toBe(200);
+    { const r0 = await record(c.id, '0.1.0.1', { lot: 'API-OK' }); expect(r0.statusCode, r0.body).toBe(200); }
     expect((await stepOf(c.id, '0.1.0.1')).values).toMatchObject({ lod: { value: '0.4', unit: '%' } });
     { const r = await record(c.id, '0.1.0.1', { lot: 'API-NOLOD' }); expect(r.statusCode, r.body).toBe(200); }
     const s = await stepOf(c.id, '0.1.0.1');

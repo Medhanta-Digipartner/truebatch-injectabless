@@ -116,7 +116,7 @@ export function Review({ me, version, doc, blocked, onChanged, onGo, onDeleted }
             await done();
           }}>
           <div className="signbox">
-            <p><b>{doc.header.productCode} {doc.header.productName}</b>, version {version.versionNo}, {batchText(doc)}</p>
+            <p><b>{doc.header.productCode} {doc.header.productName}</b>, {signedVersionText(doc, version.versionNo)}</p>
             {doing === 'approve' && <p>Change control number: <b>{cc}</b></p>}
           </div>
         </SignDialog>
@@ -215,3 +215,6 @@ function CleanAir() {
     </details>
   );
 }
+
+/** Screen round part 3 (D7): what the sign dialogs name, with the batch size grouped as on the page ("25,000 L"). */
+export const signedVersionText = (doc: MasterDoc, versionNo: number) => `version ${versionNo}, ${batchText(doc)}`;
