@@ -7,7 +7,7 @@
  * author picks the line's room (run 3, H2).
  */
 import { findBlock } from '../blocks/index.js';
-import { dispensingRooms, fitsType, isBalance, machineRefusal, type PickMachine, type PickRoom } from '../engine/picks.js';
+import { BALANCE_MIN_SHARE, balanceCapacity, dispensingRooms, fitsType, isBalance, machineRefusal, type PickMachine, type PickQuantity, type PickRoom } from '../engine/picks.js';
 import { weighedLine } from '../engine/dispense.js';
 import { lineQuantity, stepFields } from '../engine/values.js';
 import { Dec } from '../templates/index.js';
@@ -36,6 +36,13 @@ export function placeChecks(doc: MasterDoc, md: PlaceData): Problem[] {
       const where = typed.slice(0, 3).map((m) => `${m.code} stands in ${m.room ?? 'no room'}`).join('; ') + (typed.length > 3 ? `; and ${typed.length - 3} more` : '');
       const allowed = [...s.roomTypes, ...(isBalance(f) ? dispensing : [])].join(', ');
       const what = f.label.toLowerCase();
+      // Screen round S3 (D1): a balance does stand in an allowed room, but the quantity is outside its range: say so.
+      const inRooms = qty ? machines.filter((m) => machineRefusal(s, f, m, rooms, dispensing) === null) : [];
+      if (qty && inRooms.length) {
+        const line = weighedLine(doc, t);
+        out.push({ level: 'warning', path: `stages[${si}].steps[${ti}]`, rule: 'TI-11', message: rangeMessage(qty, line?.name, inRooms, allowed, typed.length ? where : '') });
+        continue;
+      }
       out.push({ level: 'warning', path: `stages[${si}].steps[${ti}]`, rule: 'TI-11', message: !typed.length
         ? `Master data has no ${what} (no machine of its type): the floor could not record this step. Engineering adds it in master data`
         : s.machineTypes.length && !typed.some((m) => s.machineTypes.some((x) => x.toLowerCase() === (m.type ?? '').toLowerCase())) && !isBalance(f)
@@ -57,6 +64,26 @@ export function placeChecks(doc: MasterDoc, md: PlaceData): Problem[] {
   }
   out.push(...balanceChecks(doc, machines, dispensing));
   return out;
+}
+
+const massText = (kg: number) => (kg >= 1 ? `${+kg.toFixed(3)} kg` : `${+(kg * 1000).toFixed(3)} g`);
+const KG: Record<string, number> = { mg: 1e-6, g: 1e-3, kg: 1 };
+/**
+ * Screen round S3 (D1, Injectables): every balance in the stage's rooms is refused for the quantity alone (A8: below its
+ * minimum weight, 0.5 % of its capacity, or above its capacity). The warning names that reason and each balance's
+ * limit, not "no balance stands in a room this stage allows". `elsewhere`: the balances that fit, and where they stand.
+ */
+export function rangeMessage(q: PickQuantity, material: string | undefined, balances: readonly PickMachine[], allowed: string, elsewhere: string): string {
+  const kg = Number(q.value) * (KG[q.unit] ?? 1);
+  const limits = balances.map((m) => {
+    const cap = balanceCapacity(m) ?? 0;
+    return kg > cap ? { low: false, text: `${m.code} max ${massText(cap)}` } : { low: true, text: `${m.code} min ${massText(cap * BALANCE_MIN_SHARE)}` };
+  });
+  const side = limits.every((l) => l.low) ? 'below the minimum weight' : limits.every((l) => !l.low) ? 'above the capacity' : 'outside the range';
+  const shown = limits.slice(0, 3).map((l) => l.text).join(', ') + (limits.length > 3 ? ` and ${limits.length - 3} more` : '');
+  return `${q.value} ${q.unit}${material ? ` ${material.charAt(0).toLowerCase()}${material.slice(1)}` : ''} is ${side} of every balance in the rooms this stage allows (${allowed}): ${shown}`
+    + ` (a balance weighs ${BALANCE_MIN_SHARE * 100} % to 100 % of its capacity).${elsewhere ? ` Balances that fit: ${elsewhere}.` : ''}`
+    + ` Engineering puts a balance of the right range in one of those rooms (master data), or allow the room of one that fits`;
 }
 
 /**
