@@ -247,6 +247,13 @@ describe('fill-weight limits and the fill target', () => {
     expect(warns({ low: '2.130', high: '2.200', unit: 'g' })).toEqual([expect.objectContaining({ level: 'warning', path: 'stages[0].steps[0].settings.meanLimit' })]);
     expect(warns({ low: '0.0105', high: '0.0108', unit: 'kg' })).toEqual([]);
   });
+
+  it('screen round 2 Dec 2026 (D7, port of Capsules): limits that hold the fill target only at their edge are named, never changed', () => {
+    const edge = (meanLimit: object) => masterChecks(one('fill', { needles: '2', band: '2', meanLimit })).filter((p) => /only at their edge/.test(p.message));
+    expect(edge({ low: '10.500', high: '10.750', unit: 'g' })).toEqual([]);
+    expect(edge({ low: '10.600', high: '11.000', unit: 'g' })).toEqual([expect.objectContaining({ level: 'warning', path: 'stages[0].steps[0].settings.meanLimit' })]);
+    expect(edge({ low: '2.130', high: '2.200', unit: 'g' })).toEqual([]);   // outside: the warning above only
+  });
 });
 
 // Ported from TrueBatch Tablets (18 Nov 2026): a formula line picked for a value per mL or per unit gave the line's

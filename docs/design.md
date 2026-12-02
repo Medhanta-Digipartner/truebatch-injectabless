@@ -494,6 +494,8 @@ answering) or **ok**.
   **Release columns** (17 Nov 2026, as TrueBatch Tablets; for MMS, GMP traceability): `0021` appends `released_at`
   (the time of QA's release event) and `released_by` (the name printed on its e-signature) to `batch_fact_v1`, null
   until released (and on a rejected batch); packing `0111` appends the same two to `packing_batch_v1`.
+  `0048` (2 Dec 2026, as Capsules) appends `status_text`, the batch's status in TrueBatch's own words ('manufacturing
+  complete' once every stage has closed, which `status` IN_PRODUCTION does not tell apart), for QLIMS to show.
 - **QA terminates a batch** (owner, 16 Nov 2026): a batch still in production (before production approval) that
   cannot be finished is terminated by QA (`qa.release`) from the batch screen or the "To review" list, with a reason
   and an e-signature meaning "rejected". It is a rejection (batch event `rejected` with `terminated`), so the status is

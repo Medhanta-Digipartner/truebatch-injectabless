@@ -162,6 +162,8 @@ export function masterChecks(doc: MasterDoc, ctx: CheckContext = {}): Problem[] 
         const a = c.args as { value?: unknown; limit?: unknown };
         const lim = c.template === 'C1' && typeof a.limit === 'string' ? block.settings.find((x) => x.name === a.limit!.toString().slice(1) && x.optional) : undefined;
         const f = typeof a.value === 'string' ? block.fields.find((x) => x.name === (a.value as string).slice(1)) : undefined;
+        // Screen round 2 Dec 2026 (D5, port of Capsules): a cold-formed blister (alu-alu) has no forming heater.
+        if (block.id === 'forming-check' && lim?.name === 'formLimit' && coldFormOnly(doc)) continue;
         if (lim && f && findUnit(f.unit ?? '')?.kind === 'temperature' && st.settings[lim.name] === undefined) warn(`${p}.settings.${lim.name}`, `${f.label} is recorded but not checked: set the ${lim.label.toLowerCase()}`);
       }
       // A11 (fix round 21 Nov 2026): a reading recorded in the step's unit checked against a limit written in another
@@ -294,8 +296,20 @@ function formulaChecks(doc: MasterDoc, out: Problem[], error: (path: string, mes
       if ((low && target.lt(low)) || (high && target.gt(high))) {
         out.push({ level: 'warning', path: `stages[${si}].steps[${ti}].settings.meanLimit`, message: `The mean fill weight limits (${l.low ?? '…'} to ${l.high ?? '…'} ${l.unit}) do not contain the fill target ${target.toFixed(3)} g (${fh.fillVolumeMl} mL fill + ${fh.fillExcessMl ?? '0'} mL excess × ${fh.densityGPerMl} g/mL): check they are this product's limits` });
       }
+      // Screen round 2 Dec 2026 (D7, port of Capsules): limits that hold the fill target only at their edge (the header's
+      // fill changed): a warning, so the author sets them again; they are never changed for the author. Around: the
+      // target within the middle half of the limits.
+      else if (low && high && high.gt(low) && target.minus(low.plus(high).div(2)).abs().gt(high.minus(low).div(4))) {
+        out.push({ level: 'warning', path: `stages[${si}].steps[${ti}].settings.meanLimit`, message: `The mean fill weight limits (${l.low} to ${l.high} ${l.unit}) hold the fill target ${target.toFixed(3)} g (${fh.fillVolumeMl} mL fill + ${fh.fillExcessMl ?? '0'} mL excess × ${fh.densityGPerMl} g/mL) only at their edge, not around the middle. Were they set for another fill (the header changed)? Set them again around the fill target` });
+      }
     }));
   }
+}
+
+/** Screen round 2 Dec 2026 (D5): every blister (forming) film of the pack is a cold-form laminate (alu-alu): no forming heater. */
+export function coldFormOnly(doc: MasterDoc): boolean {
+  const films = doc.pack?.materials.filter((m) => m.kind === 'blister film') ?? [];
+  return films.length > 0 && films.every((m) => /\bcold[- ]?form|\balu[- ]?alu\b/i.test(m.name));
 }
 
 /** The first step that takes a line's adjusted quantity (its weighing), in master order, and where it is in words. */
@@ -350,10 +364,11 @@ const SIZE = /\b(d\s?\(?0?\.?[159]0?\)?|d10|d50|d90|dv\d+|particle size|surface 
 const RATIO = /\d+(\.\d+)?\s*(:\s*\d+(\.\d+)?|%(\s*w\/w)?)/;
 
 /** A warning the author answers; its answer counts while the warning reads the same as when it was answered. */
-function askOf(doc: MasterDoc, out: Problem[], path: string, key: string, message: string, options: string[], needsReason = false): string | undefined {
+// `was`: the warning's earlier wording, whose answers still count (screen round 2 Dec 2026, D6).
+function askOf(doc: MasterDoc, out: Problem[], path: string, key: string, message: string, options: string[], needsReason = false, was?: string): string | undefined {
   const a = doc.answers?.[key];
   // An answer given to the message as it read before plain words still counts.
-  const ok = a && (a.about === message || a.about === plainWords(message)) && options.includes(a.choice) && (!needsReason || a.reason.trim() !== '');
+  const ok = a && [message, was].some((m) => m !== undefined && (a.about === m || a.about === plainWords(m))) && options.includes(a.choice) && (!needsReason || a.reason.trim() !== '');
   out.push({ level: 'warning', path, message, question: { key, options, needsReason, ...(ok ? { answer: a } : {}) } });
   return ok ? a.choice : undefined;
 }
@@ -361,7 +376,7 @@ function askOf(doc: MasterDoc, out: Problem[], path: string, key: string, messag
 const limitWords = (l: Limit) => (l.low && l.high ? `${l.low} to ${l.high} ${l.unit}` : l.high ? `not more than ${l.high} ${l.unit}` : `at least ${l.low} ${l.unit}`);
 
 function calculationChecks(doc: MasterDoc, out: Problem[]): void {
-  const ask = (path: string, key: string, message: string, options: string[], needsReason = false) => askOf(doc, out, path, key, message, options, needsReason);
+  const ask = (path: string, key: string, message: string, options: string[], needsReason = false, was?: string) => askOf(doc, out, path, key, message, options, needsReason, was);
   const refuse = (path: string, message: string) => out.push({ level: 'error', path, message });
   const apis = doc.formula.filter((l) => l.role === 'api');
   const per = doc.header.batchUnit === 'units' ? 'unit' : 'mL';
@@ -375,7 +390,11 @@ function calculationChecks(doc: MasterDoc, out: Problem[]): void {
     if (l.role === 'api' && (salt || SALT_WORD.test(l.name))) {
       const formulaForm = salt?.from.name || l.name;
       const other = salt ? salt.to.name || 'the dispensed form' : 'the base, acid or element';
-      const basis = ask(`formula[${i}]`, `label-basis/${l.key}`, `Label claim for this master's market: is the strength of ${l.name} stated as ${formulaForm} or as ${other}? The formula gives ${l.mg ?? 'q.s.'} mg of ${formulaForm} per ${per}.`, [`as ${formulaForm}`, `as ${other}`]);
+      // Screen round 2 Dec 2026 (D6, port of Capsules): a line without a salt factor is named once.
+      const was = `Label claim for this master's market: is the strength of ${l.name} stated as ${formulaForm} or as ${other}? The formula gives ${l.mg ?? 'q.s.'} mg of ${formulaForm} per ${per}.`;
+      const basis = ask(`formula[${i}]`, `label-basis/${l.key}`, formulaForm === l.name
+        ? `Label claim for this master's market: is the strength of ${l.name} stated as the salt, as written in the formula, or as ${other}? The formula gives ${l.mg ?? 'q.s.'} mg per ${per}.`
+        : was, [`as ${formulaForm}`, `as ${other}`], false, was);
       if (l.labelClaim && l.mg && perMl) labelClaim(`formula[${i}].labelClaim`, l, l.labelClaim, new Dec(l.mg), basis, l.name);
     } else if (l.role === 'api') {
       if (l.labelClaim && l.mg && perMl) labelClaim(`formula[${i}].labelClaim`, l, l.labelClaim, new Dec(l.mg), `as ${l.name}`, l.name);

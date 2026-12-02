@@ -8,7 +8,7 @@ import type { Stored, Value } from '../../../shared/engine/index.js';
 import type { Kind } from '../../../shared/templates/index.js';
 import { HEADER_VALUES, materialLines, type Limit, type MasterDoc, type SettingValue, type Step } from '../../../shared/master/schema.js';
 import { usedFields, verdictless, workedExample } from './example.js';
-import { fieldChanges, HEADER_LABEL, kindOfUnit, neededKind, quantityChoices, toVersion, unitLabel, unitsOf, limitChange } from './model.js';
+import { fieldChanges, HEADER_LABEL, kindOfUnit, neededKind, quantityChoices, toVersion, unitLabel, unitOptions, unitsOf, limitChange } from './model.js';
 import { lower, sentence, slotsOf, type Part } from './sentences.js';
 import { Decimal } from './ui.js';
 import { api } from '../api.js';
@@ -185,7 +185,7 @@ function Slot({ doc, si, ti, block, settings, name, onChange, onFormula }: {
     // A text setting that is a field's unit is picked from the unit list.
     if (block.fields.some((f) => f.unit === `$${name}`)) {
       return <select className={cls} aria-label={s.label} value={typeof v === 'string' ? v : '?'} onChange={(e) => onChange(e.target.value === '?' ? undefined : e.target.value)}>
-        <option value="?">(choose a unit)</option>{(s.options ?? unitsOf().map((u) => u.symbol)).map((u) => <option key={u} value={u}>{unitLabel(u)}</option>)}</select>;
+        <option value="?">(choose a unit)</option>{(s.options ?? unitOptions(doc, block, typeof v === 'string' ? v : undefined)).map((u) => <option key={u} value={u}>{unitLabel(u)}</option>)}</select>;
     }
     return <input className={cls} aria-label={s.label} value={typeof v === 'string' ? v : ''} onChange={(e) => onChange(e.target.value || undefined)} />;
   }
