@@ -421,6 +421,9 @@ describe('production approval, QC approval and QA release', () => {
     expect((await batchSign('sam', 'production-approve')).json()).toMatchObject({ problems: ['Stage 0 › Stage yield is waiting for its check', 'Stage Stage 0 is not closed'] });
     expect((await sign('ravi', id, '0.1.1.1', 'check')).statusCode).toBe(200);
     expect((await full()).batch).toMatchObject({ status: 'manufacturing complete', open: [] });
+    // Screen round 2 Dec 2026 (D3b): batch_fact_v1 gives the status in TrueBatch's words too (QLIMS shows it).
+    expect(await t.owner.unsafe(`select status, status_text from ${t.schema}_report.batch_fact_v1 where batch_number = (select batch_no from batches where id = $1)`, [id]))
+      .toEqual([{ status: 'IN_PRODUCTION', status_text: 'manufacturing complete' }]);
   });
 
   it('TI-07 production approval is an e-signature on the record as shown; the record is then closed to changes', async () => {
