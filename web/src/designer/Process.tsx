@@ -5,7 +5,7 @@ import type { MasterData } from '../api-designer.js';
 import { findBlock } from '../../../shared/blocks/index.js';
 import { stepTitle } from '../../../shared/engine/batch.js';
 import type { MasterDoc, Stage, Step, TimeLimit } from '../../../shared/master/schema.js';
-import { move, newKey, newStage, searchBlocks, stepFrom, withoutStage, type Place } from './model.js';
+import { move, newKey, newStage, searchBlocks, stepFrom, stepRefWords, withoutStage, withoutStep, type Place } from './model.js';
 import { StepSettings } from './StepSettings.js';
 import { ChipSet, Order } from './ui.js';
 
@@ -18,7 +18,9 @@ function TimeLimits({ doc, onChange }: { doc: MasterDoc; onChange: (d: MasterDoc
   const point = (i: number, l: TimeLimit, which: 'from' | 'to') => (
     <>
       <select aria-label={`${l.name || 'Time limit'}: ${which} step`} value={l[which].step} onChange={(e) => set(i, { ...l, [which]: { ...l[which], step: e.target.value } })}>
-        <option value="">(choose a step)</option>{steps.map((x) => <option key={x.ref} value={x.ref}>{x.label}</option>)}</select>
+        <option value="">(choose a step)</option>{steps.map((x) => <option key={x.ref} value={x.ref}>{x.label}</option>)}
+        {/* Fix S5: a step no longer in the master stays shown, named, so the author picks another one. */}
+        {l[which].step && !steps.some((x) => x.ref === l[which].step) && <option value={l[which].step}>{stepRefWords(doc, l[which].step)}</option>}</select>
       <select aria-label={`${l.name || 'Time limit'}: ${which} start or end`} value={l[which].at} onChange={(e) => set(i, { ...l, [which]: { ...l[which], at: e.target.value as 'start' } })}>
         <option value="start">its start</option><option value="end">its end</option></select>
     </>
@@ -79,7 +81,7 @@ export function Process({ doc, onChange, md, place, onPlace, editable, onFormula
   const roomText = (o: string) => { const r = md.rooms.find((x) => x.code === o); return r ? `${r.code} · ${r.name}${r.area ? ` (${r.area})` : ''}` : `${o} (area: any room of it)`; };
   // A stage with steps is removed after the app's own question (never the browser's confirm box).
   const [removing, setRemoving] = useState<number | null>(null);
-  const removeStage = (i: number) => { setStages(withoutStage(doc.stages, i)); select(Math.max(0, i - 1)); setRemoving(null); };
+  const removeStage = (i: number) => { onChange(withoutStage(doc, i)); select(Math.max(0, i - 1)); setRemoving(null); };
   // A step is moved by its key in the latest document, never by a row number read before the list was drawn again (run 2, G2).
   const moveStep = (key: string, by: -1 | 1) => {
     let to: number | undefined;
@@ -95,7 +97,7 @@ export function Process({ doc, onChange, md, place, onPlace, editable, onFormula
   // A step is removed after the same question as a stage (run 2, G1).
   const [removingStep, setRemovingStep] = useState<string | null>(null);
   const stepToRemove = stage?.steps.find((t) => t.key === removingStep);
-  const removeStep = (key: string) => { onChange((d) => ({ ...d, stages: d.stages.map((x, i) => (i === si ? { ...x, steps: x.steps.filter((t) => t.key !== key) } : x)) })); select(si); setRemovingStep(null); };
+  const removeStep = (key: string) => { onChange((d) => { const ti = d.stages[si]?.steps.findIndex((t) => t.key === key) ?? -1; return ti < 0 ? d : withoutStep(d, si, ti); }); select(si); setRemovingStep(null); };
 
   return (<>
     <div className="process">
@@ -200,7 +202,9 @@ function StageForm({ doc, si, stage, onChange, roles, machineTypes, areas, roomT
         {stage.kind === 'preparation' && <label>Starts after (results that come later)
           <select value={stage.startsAfter ?? ''} onChange={(e) => { const { startsAfter: _, ...rest } = stage; onChange(e.target.value ? { ...rest, startsAfter: e.target.value } : rest); }}>
             <option value="">(any time: a preparation another stage uses)</option>
-            {doc.stages.slice(0, si).flatMap((x) => x.steps.map((t) => <option key={`${x.key}/${t.key}`} value={`${x.key}/${t.key}`}>{x.name} › {t.name ?? t.key}</option>))}
+            {doc.stages.slice(0, si).flatMap((x) => x.steps.map((t) => <option key={`${x.key}/${t.key}`} value={`${x.key}/${t.key}`}>{x.name} › {stepTitle(doc, t)}</option>))}
+            {/* Fix S5: a step no longer earlier in the master stays shown, named, so the author picks another one. */}
+            {stage.startsAfter && !doc.stages.slice(0, si).some((x) => x.steps.some((t) => `${x.key}/${t.key}` === stage.startsAfter)) && <option value={stage.startsAfter}>{stepRefWords(doc, stage.startsAfter)}{stepRefWords(doc, stage.startsAfter).includes('(removed)') ? '' : ' (not an earlier stage)'}</option>}
           </select></label>}
         {stage.kind === 'sub-batch' && <label>Number of sub-batches<input type="number" min={2} max={50} value={stage.count ?? 2} onChange={(e) => onChange({ ...stage, count: Number(e.target.value) })} /></label>}
         <label>Responsible role<input list="roles" value={stage.role} onChange={(e) => onChange({ ...stage, role: e.target.value })} /></label>

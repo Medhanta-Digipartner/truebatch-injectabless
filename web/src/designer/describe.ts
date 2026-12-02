@@ -8,6 +8,7 @@ import { masterSchema, materialLines, type FormulaLine, type MasterDoc, type Sta
 import { perPackText, unitName } from '../../../shared/engine/stock.js';
 import { stepTitle } from '../../../shared/engine/batch.js';
 import { neededText } from '../../../shared/engine/training.js';
+import { lineWords, stepRefWords } from '../../../shared/master/refs.js';
 import { limitText, sentence, sentenceText, settingText, slotsOf } from './sentences.js';
 
 export interface Line { key: string; text: string }
@@ -28,7 +29,7 @@ function adjustText(doc: MasterDoc, l: FormulaLine): string {
   if (a.potency) out.push(`adjusted for the lot's assay on the ${a.potency.basis} basis${a.potency.assayExpressedAs ? ` (the assay expressed on the ${a.potency.assayExpressedAs})` : ''}${a.potency.standardIs ? `, the formula quantity being the ${a.potency.standardIs} weight` : ''}${a.potency.potencyAs ? `, potency stated as ${a.potency.potencyAs}` : ''}${a.potency.assayAbove100 === 'treat as 100' ? ', an assay above 100 % taken as 100 %' : a.potency.assayAbove100 === 'use' ? ', an assay above 100 % used as found' : ''}`);
   if (a.content) out.push(`adjusted for the ${a.content.contentSource === 'in-process result' ? 'in-process' : "lot's"} content${a.content.contentSource === 'certificate' ? ' from its certificate' : ''}, the formula quantity being of the ${a.content.formulaQuantityIs === 'dry' ? 'pure material' : 'material as supplied'}${a.content.nominalContent ? ` (nominal ${a.content.nominalContent} %)` : ''}${a.content.resultType ? `, the result being ${a.content.resultType === 'content' ? 'the content' : '% of theoretical'}` : ''}`);
   if (a.overage) out.push(`with ${a.overage.percent} % overage${a.overage.maxPercent ? ` (at most ${a.overage.maxPercent} %)` : ''}`);
-  if (a.compensates?.length) out.push(`reduced or increased to make up for the adjusted quantity of ${a.compensates.map((k) => doc.formula.find((x) => x.key === k)?.name ?? k).join(' and ')}`);
+  if (a.compensates?.length) out.push(`reduced or increased to make up for the adjusted quantity of ${a.compensates.map((k) => lineWords(doc, k)).join(' and ')}`);
   return `; at dispensing ${out.join(', then ')}`;
 }
 
@@ -41,7 +42,7 @@ function stageText(doc: MasterDoc, s: Stage): string {
   return [`${kind}, the responsibility of the ${s.role || '(role not set)'}.`, s.aseptic ? 'Aseptic: its steps only for aseptic operators.' : '',
     `Machine types: ${s.machineTypes.join(', ') || 'any'}. Rooms: ${s.roomTypes.join(', ') || 'any'}.`,
     uses.length ? `Uses ${uses.join(' and ')}.` : '',
-    s.startsAfter ? `Results that come later: starts after ${s.startsAfter.replace('/', ' › ')} is done, runs beside the next stages and closes before production signs.` : '',
+    s.startsAfter ? `Results that come later: starts after ${stepRefWords(doc, s.startsAfter)} is done, runs beside the next stages and closes before production signs.` : '',
     s.produces ? `Produces ${s.produces.name}, to be used within ${holdText(s.produces.holdHours)}${s.produces.validatedMaxHours ? ` (validated for at most ${holdText(s.produces.validatedMaxHours)}; the shorter applies)` : ''}.` : 'Produces no intermediate.'].filter(Boolean).join(' ');
 }
 
@@ -77,7 +78,7 @@ export function stepText(doc: MasterDoc, t: Step, j: number, units?: Units): str
     t.critical ? 'Critical step.' : '', t.minMinutes ? `Takes at least ${t.minMinutes} minutes.` : '', flow, every,
     t.everyMinutesLater ? `After ${t.everyMinutesLater.afterMinutes} minutes, a round every ${t.everyMinutesLater.everyMinutes} minutes.` : '',
     t.onlyIf ? `Done only when the ${HEADER_WORDS[t.onlyIf.header]} is ${limitText(t.onlyIf.limit)}; otherwise left out.` : '',
-    t.orderAfter ? `Order-critical: after step ${after < 0 ? '(no longer in this stage)' : `${after + 1}. ${stepTitle(doc, steps[after]!)}`}.` : ''].filter(Boolean).join(' ');
+    t.orderAfter ? `Order-critical: after step ${after < 0 ? `${t.orderAfter} (removed)` : `${after + 1}. ${stepTitle(doc, steps[after]!)}`}.` : ''].filter(Boolean).join(' ');
 }
 
 /**
@@ -128,7 +129,7 @@ export function describeMaster(doc: MasterDoc, units?: Units, { items = false } 
       text: `${c.name} (${c.code}), issued by count from its MMS lots.` })) }] : []),
     // Engine change 5: the time limits (TI-17), only when there are some.
     ...(doc.timeLimits?.length ? [{ key: 'time-limits', title: 'Time limits', lines: doc.timeLimits.map((l) => ({ key: l.key,
-      text: `${l.name}: at most ${l.hours} h${l.validatedMaxHours ? ` (validated for at most ${l.validatedMaxHours} h; the shorter applies)` : ''} from the ${l.from.at} of ${l.from.step.replace('/', ' › ')} to the ${l.to.at} of ${l.to.step.replace('/', ' › ')}; an overrun needs a deviation note.` })) }] : []),
+      text: `${l.name}: at most ${l.hours} h${l.validatedMaxHours ? ` (validated for at most ${l.validatedMaxHours} h; the shorter applies)` : ''} from the ${l.from.at} of ${stepRefWords(doc, l.from.step)} to the ${l.to.at} of ${stepRefWords(doc, l.to.step)}; an overrun needs a deviation note.` })) }] : []),
     ...doc.stages.map((s, i) => ({ key: `stage:${s.key}`, title: `Stage ${i + 1}: ${s.name}`, lines: [
       { key: 'about', text: stageText(doc, s) },
       ...s.steps.map((t, j) => ({ key: t.key, text: stepText(doc, t, j, units) })),

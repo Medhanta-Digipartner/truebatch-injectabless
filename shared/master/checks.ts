@@ -14,6 +14,7 @@ import { isBalance } from '../engine/picks.js';
 import { sterileChecks } from './sterile-checks.js';
 import { packingChecks } from './packing.js';
 import { ipcCodes } from '../engine/lims.js';
+import { lineWords, refWords, removedWords, stageWords, stepRefWords, stepWords } from './refs.js';
 
 /** A warning the author answers: one of the options, with a reason when `needsReason`. */
 export interface Question { key: string; options: string[]; needsReason: boolean; answer?: Answer }
@@ -65,7 +66,7 @@ export function masterChecks(doc: MasterDoc, ctx: CheckContext = {}): Problem[] 
     for (const p of [l.from, l.to]) {
       const [sk, tk] = p.step.split('/') as [string, string];
       if (!p.step) error(`timeLimits[${i}]`, `${l.name || 'A time limit'}: choose its ${p === l.from ? 'first' : 'last'} step`, 'TI-17');
-      else if (!doc.stages.find((s) => s.key === sk)?.steps.some((t) => t.key === tk)) error(`timeLimits[${i}]`, `${l.name || 'A time limit'}: ${p.step} is not a step of this master`, 'TI-17');
+      else if (!doc.stages.find((s) => s.key === sk)?.steps.some((t) => t.key === tk)) error(`timeLimits[${i}]`, `${l.name || 'A time limit'}: ${stepRefWords(doc, p.step)} is no longer a step of this master: choose another step`, 'TI-17');
     }
     if (!l.name.trim()) error(`timeLimits[${i}]`, 'A time limit needs its name', 'TI-17');
     if (l.validatedMaxHours && l.hours > l.validatedMaxHours) error(`timeLimits[${i}]`, `${l.name || 'A time limit'}: ${l.hours} h is longer than its validated maximum (${l.validatedMaxHours} h): use the validated maximum, or the shorter where two are given`);
@@ -92,7 +93,7 @@ export function masterChecks(doc: MasterDoc, ctx: CheckContext = {}): Problem[] 
       const [sk, tk] = s.startsAfter.split('/') as [string, string];
       const pi = doc.stages.findIndex((x) => x.key === sk);
       if (s.kind !== 'preparation') error(`${path}.startsAfter`, `Only a preparation stage starts after a step (results that come later): ${s.name} is not one`);
-      else if (pi < 0 || pi >= si || !doc.stages[pi]!.steps.some((t) => t.key === tk)) error(`${path}.startsAfter`, `${s.startsAfter} is not a step of an earlier stage`);
+      else if (pi < 0 || pi >= si || !doc.stages[pi]!.steps.some((t) => t.key === tk)) error(`${path}.startsAfter`, `${stepRefWords(doc, s.startsAfter)} is not a step of an earlier stage: choose another step under "Starts after"`);
       if (doc.stages.some((x) => x.uses.includes(s.key))) error(`${path}.startsAfter`, `${s.name} starts after a step, so no stage can wait for it; it only has to close before production signs`);
     }
     // TI-10: a stage worked in a room starts with line clearance.
@@ -105,7 +106,8 @@ export function masterChecks(doc: MasterDoc, ctx: CheckContext = {}): Problem[] 
     if (placed && !s.roomTypes.length) error(`${path}.roomTypes`, `Stage ${s.name}: choose the rooms this stage may run in (an area or a room of master data, in the stage settings)`, 'TI-11');
     for (const u of s.uses) {
       const pi = doc.stages.findIndex((x) => x.key === u);
-      if (pi < 0 || pi >= si) error(`${path}.uses`, `${u} is not an earlier stage`);
+      if (pi < 0) error(`${path}.uses`, `${removedWords(u)} is no longer a stage: untick it under "Uses the intermediate of"`);
+      else if (pi >= si) error(`${path}.uses`, `${stageWords(doc, u)} is not an earlier stage`);
       else if (!doc.stages[pi]!.produces) error(`${path}.uses`, `Stage ${doc.stages[pi]!.name} produces no intermediate`);
     }
     s.steps.forEach((st, ti) => {
@@ -250,7 +252,10 @@ function formulaChecks(doc: MasterDoc, out: Problem[], error: (path: string, mes
     const a = l.adjust;
     if (!a) return;
     if (a.potency && a.content) error(`formula[${i}].adjust`, 'A line is adjusted for potency (T9) or for content (T18), not both');
-    for (const k of a.compensates ?? []) if (k === l.key || !doc.formula.some((x) => x.key === k)) error(`formula[${i}].adjust.compensates`, `No other formula line ${k} to compensate`);
+    for (const k of a.compensates ?? []) {
+      if (k === l.key) error(`formula[${i}].adjust.compensates`, `${l.name} cannot compensate itself`);
+      else if (!doc.formula.some((x) => x.key === k)) error(`formula[${i}].adjust.compensates`, `${removedWords(k)} is no longer in the formula: untick it under Compensating filler`);
+    }
     // Loop round 1 (30 Nov 2026, Capsules TC260012): a filler weighed before a line it makes up for works its target out
     // from that line's target only, and must be signed again once that line is weighed: weigh it after.
     const filler = adjustedStep(doc, l.key);
@@ -431,11 +436,14 @@ function calculationChecks(doc: MasterDoc, out: Problem[]): void {
     const words = Object.values(t.settings).filter((v): v is string => typeof v === 'string').join(' ') + ` ${t.instruction ?? ''}`;
     const oneSide = limits.find(([, l]) => (l.low === undefined) !== (l.high === undefined));
     if (oneSide && SIZE.test(words)) {
-      ask(`${p}.settings.${oneSide[0]}`, `two-sided/${s.key}/${t.key}`, `Step ${t.key} tests particle size, surface area or crystal form with only ${oneSide[1].low === undefined ? 'an upper' : 'a lower'} limit: both sides can change the dose taken up (F0490: Cmax 67.5-130 % with the API's surface area). Confirm that one side is enough, with the reason, or add the other limit.`, ['one side is enough'], true);
+      const twoSided = (who: string) => `${who} tests particle size, surface area or crystal form with only ${oneSide[1].low === undefined ? 'an upper' : 'a lower'} limit: both sides can change the dose taken up (F0490: Cmax 67.5-130 % with the API's surface area). Confirm that one side is enough, with the reason, or add the other limit.`;
+      // Fix S5 (D5): the step by its title, not its key; an answer to the earlier wording still counts.
+      ask(`${p}.settings.${oneSide[0]}`, `two-sided/${s.key}/${t.key}`, twoSided(`Step ${stepWords(doc, s, t.key)}`), ['one side is enough'], true, twoSided(`Step ${t.key}`));
     }
     // An order-critical step stays after the step it must follow (F0318: 37 % of the drug converted in the wrong order).
     if (t.orderAfter && !s.steps.slice(0, ti).some((x) => x.key === t.orderAfter)) {
-      ask(p, `order/${s.key}/${t.key}`, `Step ${t.key} is order-critical: it must come after step ${t.orderAfter} in ${s.name}, and it no longer does. Put it back, or confirm the new order with the reason.`, ['new order confirmed'], true);
+      const order = (who: string, after: string) => `${who} is order-critical: it must come after step ${after} in ${s.name}, and it no longer does. Put it back, or confirm the new order with the reason.`;
+      ask(p, `order/${s.key}/${t.key}`, order(`Step ${stepWords(doc, s, t.key)}`, stepWords(doc, s, t.orderAfter)), ['new order confirmed'], true, order(`Step ${t.key}`, t.orderAfter));
     }
   }));
 
@@ -470,7 +478,7 @@ function settingProblem(doc: MasterDoc, si: number, ti: number, block: Block, bs
   // an earlier step; a tolerance is typed only. What is left is checked as any quantity below.
   const perBatch = (x: SettingValue) => typeof x === 'object' && ('formula' in x || ('header' in x && !PER_UNIT_HEADERS.includes(x.header)));
   if (bs.notBatch && typeof v === 'object' && !('unit' in v) && (bs.notBatch === 'tolerance' || perBatch(v))) {
-    const said = 'formula' in v ? `the batch quantity of ${doc.formula.find((l) => l.key === v.formula)?.name ?? v.formula}` : 'header' in v ? `the ${HEADER_WORDS[v.header]}` : `${v.ref} (an earlier step)`;
+    const said = 'formula' in v ? `the batch quantity of ${lineWords(doc, v.formula)}` : 'header' in v ? `the ${HEADER_WORDS[v.header]}` : `${refWords(doc, v.ref)} (an earlier step)`;
     return bs.notBatch === 'tablet'
       ? `${bs.label} is a value per vial or container: pick the fill target or nominal fill from the header, an earlier step's result, or type it (${said} is per batch)`
       : `${bs.label} is a tolerance: type it (${said} is not a tolerance)`;
@@ -490,7 +498,10 @@ function settingProblem(doc: MasterDoc, si: number, ti: number, block: Block, bs
   }
   if ('formula' in v) {
     if (kind !== 'material' && kind !== 'quantity') return `A formula line is given where a ${kind} is wanted`;
-    if (!materialLines(doc).some((l) => l.key === v.formula)) return `No formula line ${v.formula}`;
+    if (!materialLines(doc).some((l) => l.key === v.formula)) {
+      return kind === 'material' ? `${lineWords(doc, v.formula)} is no longer ${doc.pack ? 'a packing material' : 'in the formula or the containers'}: pick another material, or remove this step`
+        : `${bs.label}: ${lineWords(doc, v.formula)} is no longer in the formula: pick another quantity`;
+    }
     // A formula line gives its batch quantity, a mass: a setting of another known kind (a target concentration, a number
     // of units) never takes one, or the batch is stopped at the step (Tablets round 29).
     const need = kind === 'quantity' ? neededKind(block, bs.name, settings) : undefined;
@@ -505,11 +516,11 @@ function settingProblem(doc: MasterDoc, si: number, ti: number, block: Block, bs
   const ri = doc.stages.findIndex((x) => x.key === sk);
   const target = doc.stages[ri];
   const rt = target?.steps.findIndex((t) => t.key === tk) ?? -1;
-  if (!target || rt < 0) return `${v.ref}: no such stage and step`;
-  if (ri > si || (ri === si && rt >= ti)) return `${v.ref} comes later than this step`;
-  if (ri !== si && target.kind === 'sub-batch') return `${v.ref} is inside the sub-batch stage ${target.name}: refer to it from that stage only`;
+  if (!target || rt < 0) return `${refWords(doc, v.ref)} is no longer in the master: pick another value`;
+  if (ri > si || (ri === si && rt >= ti)) return `${refWords(doc, v.ref)} comes later than this step`;
+  if (ri !== si && target.kind === 'sub-batch') return `${refWords(doc, v.ref)} is inside the sub-batch stage ${target.name}: refer to it from that stage only`;
   const b = findBlock(target.steps[rt]!.block);
   const names = b ? [...b.fields, ...b.calcs].map((x) => x.name) : [];
-  if (!names.includes(name)) return `${v.ref}: step ${tk} has no field or calculation ${name}`;
+  if (!names.includes(name)) return `${target.name} › ${stepWords(doc, target, tk)} has no field or calculation ${name}`;
   return null;
 }

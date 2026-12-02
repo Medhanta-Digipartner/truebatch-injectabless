@@ -40,7 +40,7 @@ describe('engine change 5: time limits from step X to step Y', () => {
     expect(unplaced(masterChecks(d)).filter((p) => p.path.startsWith('timeLimits'))).toEqual([]);
     d.timeLimits = [{ ...d.timeLimits![0]!, name: '', to: { step: 's9/t0', at: 'start' } }];
     expect(unplaced(masterChecks(d)).filter((p) => p.path.startsWith('timeLimits')).map((p) => p.message))
-      .toEqual(['A time limit: s9/t0 is not a step of this master', 'A time limit needs its name']);
+      .toEqual(['A time limit: s9 (removed) › t0 is no longer a step of this master: choose another step', 'A time limit needs its name']);
     d.timeLimits = [{ ...d.timeLimits[0]!, name: 'Same', from: { step: 's0/t0', at: 'end' }, to: { step: 's0/t0', at: 'end' } }];
     expect(unplaced(masterChecks(d)).filter((p) => p.path.startsWith('timeLimits')).map((p) => p.message)).toEqual(['Same: it starts and ends at the same point']);
   });
