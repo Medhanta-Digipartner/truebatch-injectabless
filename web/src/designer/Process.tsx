@@ -5,7 +5,7 @@ import type { MasterData } from '../api-designer.js';
 import { findBlock } from '../../../shared/blocks/index.js';
 import { stepTitle } from '../../../shared/engine/batch.js';
 import type { MasterDoc, Stage, Step, TimeLimit } from '../../../shared/master/schema.js';
-import { move, newKey, newStage, searchBlocks, stepFrom, type Place } from './model.js';
+import { move, newKey, newStage, searchBlocks, stepFrom, withoutStage, type Place } from './model.js';
 import { StepSettings } from './StepSettings.js';
 import { ChipSet, Order } from './ui.js';
 
@@ -79,7 +79,7 @@ export function Process({ doc, onChange, md, place, onPlace, editable, onFormula
   const roomText = (o: string) => { const r = md.rooms.find((x) => x.code === o); return r ? `${r.code} · ${r.name}${r.area ? ` (${r.area})` : ''}` : `${o} (area: any room of it)`; };
   // A stage with steps is removed after the app's own question (never the browser's confirm box).
   const [removing, setRemoving] = useState<number | null>(null);
-  const removeStage = (i: number) => { setStages(doc.stages.filter((_, j) => j !== i)); select(Math.max(0, i - 1)); setRemoving(null); };
+  const removeStage = (i: number) => { setStages(withoutStage(doc.stages, i)); select(Math.max(0, i - 1)); setRemoving(null); };
   // A step is moved by its key in the latest document, never by a row number read before the list was drawn again (run 2, G2).
   const moveStep = (key: string, by: -1 | 1) => {
     let to: number | undefined;
@@ -184,6 +184,9 @@ function StageForm({ doc, si, stage, onChange, roles, machineTypes, areas, roomT
   doc: MasterDoc; si: number; stage: Stage; onChange: (s: Stage) => void; roles: string[]; machineTypes: string[]; areas: string[]; roomText: (o: string) => string;
 }) {
   const earlier = doc.stages.slice(0, si).filter((s) => s.produces);
+  // A stage it uses that is no longer an earlier one (removed, moved after it, or no longer producing): listed ticked,
+  // so the author can untick it (the master check refuses it).
+  const stale = stage.uses.filter((k) => !earlier.some((s) => s.key === k));
   return (
     <div className="stage-form">
       <h2>Stage settings</h2>
@@ -222,12 +225,16 @@ function StageForm({ doc, si, stage, onChange, roles, machineTypes, areas, roomT
           </div>
         )}
       </fieldset>
-      {earlier.length > 0 && (
+      {(earlier.length > 0 || stale.length > 0) && (
         <fieldset className="checklist">
           <legend>Uses the intermediate of</legend>
           {earlier.map((s) => (
             <label key={s.key} className="check"><input type="checkbox" checked={stage.uses.includes(s.key)}
               onChange={(e) => onChange({ ...stage, uses: e.target.checked ? [...stage.uses, s.key] : stage.uses.filter((k) => k !== s.key) })} />{s.name} ({s.produces!.name})</label>
+          ))}
+          {stale.map((k) => (
+            <label key={`stale-${k}`} className="check"><input type="checkbox" checked onChange={() => onChange({ ...stage, uses: stage.uses.filter((x) => x !== k) })} />
+              {doc.stages.find((s) => s.key === k)?.name ?? k} <span className="error small">(not an earlier stage with an intermediate: untick it)</span></label>
           ))}
         </fieldset>
       )}

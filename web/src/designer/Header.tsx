@@ -5,7 +5,7 @@ import { api, ApiError } from '../api.js';
 import { createMaster, getVersion, STATE_LABEL, type MasterData, type MasterRow, type Product, type Room } from '../api-designer.js';
 import { CLAIM_PER, masterSchema, type MasterDoc } from '../../../shared/master/schema.js';
 import { headerValue } from '../../../shared/engine/values.js';
-import { ownProducts, scaleDoc } from './model.js';
+import { copiedHeader, copiedKeys, ownProducts, scaleDoc } from './model.js';
 import { defaultDispensingRooms, packingStages, PACKING_SKELETON, skeletonList, skeletonStages, skeletonTimeLimits } from './skeletons.js';
 import { NEW_PACK, PackFields } from './Pack.js';
 import { product as app } from '../product.js';
@@ -98,13 +98,16 @@ export function NewMaster({ md, masters, copyOf, onCreated, onCancel }: {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (start.kind !== 'copy') return setSource(null);
+    // The values of the master picked (again on every pick; one it leaves empty stays empty). A slower answer for a
+    // master picked before is dropped.
+    let current = true;
     void getVersion(start.versionId).then((v) => {
+      if (!current) return;
       setSource(v.doc);
       if (v.doc.pack) setPack(v.doc.pack);
-      // A copy keeps the source's unit, density and fill; only the batch size may change (its quantities then scale).
-      const { productItemId: _p, productCode: _c, productName: _n, batchSize, ...rest } = v.doc.header;
-      setHeader((h) => ({ ...h, ...rest, batchSize: h.batchSize || batchSize }));
+      setHeader((h) => copiedHeader(h, v.doc.header, copiedKeys(h, v.doc.header)));
     });
+    return () => { current = false; };
   }, [start.kind === 'copy' ? start.versionId : 0]);
 
   const submit = async (e: FormEvent) => {
