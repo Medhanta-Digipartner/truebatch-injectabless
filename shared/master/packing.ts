@@ -56,6 +56,10 @@ export function packingChecks(doc: MasterDoc): Problem[] {
     if (m.printed && !of('printed-reconciliation').some((x) => material(x) === m.key)) error(`pack.materials[${i}]`, `The printed ${m.name} has no reconciliation step`, 'TI-P6');
     // Loop round 2 (1 Dec 2026): what is left of a material that is not printed is counted back, so MMS books only what was used.
     if (!m.printed && !of('pack-material-return').some((x) => material(x) === m.key)) error(`pack.materials[${i}]`, `${m.name} has no count-back step: what is left unused goes back to stores, so MMS books only what was used`, 'TI-P6');
+    // Screen round S3 (copy PK-KVX to PK-TRZ): a label goes on each filled unit, so its count per pack is the units per pack.
+    if (m.kind === 'label' && m.unit === 'units' && Number(m.perPack) !== p.unitsPerPack) {
+      error(`pack.materials[${i}].perPack`, `${m.name}: ${m.perPack} per pack, but a pack holds ${p.unitsPerPack} units and each unit carries one label: make the labels per pack ${p.unitsPerPack}`, 'TI-P4');
+    }
     // Its steps count in the material's unit (a unit changed after the steps were added left them in the old one).
     for (const x of [...of('pack-material-issue'), ...of('printed-reconciliation'), ...of('pack-material-return')].filter((y) => material(y) === m.key && y.t.settings.unit !== m.unit)) {
       error(`${x.path}.settings.unit`, `${m.name} is counted in ${m.unit} in the packing materials, but this step in ${String(x.t.settings.unit)}: make them the same`, 'TI-P4');
