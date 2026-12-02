@@ -14,6 +14,9 @@ import { withWeighSteps } from './skeletons.js';
 type Adjust = NonNullable<FormulaLine['adjust']>;
 const HERE = { stage: 0, sub: 1, step: 0, round: 1 };
 
+// Screen round 2 Dec 2026 (D1): the role select shows a short name (the long one was cut); its tooltip says it in full.
+const ROLE_TITLE: Record<string, string> = { api: 'API', excipient: 'Excipient', solvent: 'Vehicle made up to volume (q.s.), or removed in processing' };
+
 export function FormulaTable({ doc, onChange, md, masters, selected, onSelect, problems, onAnswer }: {
   doc: MasterDoc; onChange: (d: MasterDoc) => void; md: MasterData; masters: MasterRow[]; selected?: number; onSelect: (i?: number) => void; problems: Problem[]; onAnswer?: OnAnswer;
 }) {
@@ -43,8 +46,8 @@ export function FormulaTable({ doc, onChange, md, masters, selected, onSelect, p
                     <td><b>{l.code}</b><span className="cell-sub">{l.name}</span></td>
                     <td><Decimal label={`mg per ${per} of ${l.name}`} placeholder={l.role === 'solvent' ? 'q.s.' : ''} value={l.mg}
                       onChange={(v) => put(i, v ? { ...l, mg: v } : (({ mg: _, ...x }) => x)(l))} /></td>
-                    <td><select aria-label={`Role of ${l.name}`} value={l.role} onChange={(e) => put(i, { ...l, role: e.target.value as FormulaLine['role'] })}>
-                      <option value="api">API</option><option value="excipient">Excipient</option><option value="solvent">Vehicle made up to volume (q.s.), or removed in processing</option></select></td>
+                    <td><select aria-label={`Role of ${l.name}`} title={ROLE_TITLE[l.role]} value={l.role} onChange={(e) => put(i, { ...l, role: e.target.value as FormulaLine['role'] })}>
+                      <option value="api">API</option><option value="excipient">Excipient</option><option value="solvent" title="Vehicle made up to volume (q.s.), or removed in processing">Vehicle or removed</option></select></td>
                     <td className="nowrap num">{valid(l.mg) && valid(doc.header.batchSize) ? qtyText(lineQuantity(doc, [], HERE, l, false, {})) : l.mg === undefined && l.role === 'solvent' ? 'q.s.' : '—'}</td>
                     <td><button type="button" className="link dark" onClick={(e) => { e.stopPropagation(); onSelect(i); }}>{adjustSummary(l.adjust)}</button></td>
                     <td><Order index={i} count={lines.length} what={l.name} onMove={(by) => set(move(lines, i, by))} onRemove={() => { set(lines.filter((_, j) => j !== i)); onSelect(undefined); }} /></td>

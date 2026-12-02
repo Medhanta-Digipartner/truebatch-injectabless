@@ -4,7 +4,7 @@ import { blocking, masterChecks } from '../shared/master/checks.js';
 import { masterSchema } from '../shared/master/schema.js';
 import { describeMaster, diffMasters, stepText } from '../web/src/designer/describe.js';
 import { dispensing, workedExample } from '../web/src/designer/example.js';
-import { answerDoc, earlierRefs, fieldChanges, neededKind, qtyText, scaleDoc, stepFrom, toVersion, unitsOf } from '../web/src/designer/model.js';
+import { answerDoc, copiedHeader, copiedKeys, earlierRefs, fieldChanges, neededKind, qtyText, scaleDoc, stepFrom, toVersion, unitsOf, withoutStage } from '../web/src/designer/model.js';
 import { sentence, sentenceText } from '../web/src/designer/sentences.js';
 import { stepTitle } from '../shared/engine/batch.js';
 import { defaultDispensingRooms, skeletonList, skeletonStages, skeletonTimeLimits, withWeighSteps } from '../web/src/designer/skeletons.js';
@@ -353,5 +353,27 @@ describe('master designer', () => {
     // A changed item asks again: the answer was for the warning as it read then.
     const changed = { ...next, formula: next.formula.map((l, i) => (i === 0 ? { ...l, mg: '90.0' } : l)) };
     expect(masterChecks(changed).find((p) => p.question?.key === 'label-basis/api')?.question?.answer).toBeUndefined();
+  });
+  it('B1: a copy takes the header values of the master picked, on every pick; an empty one stays empty', () => {
+    const first = { ...tablet().header, batchSize: '100', densityGPerMl: '1.200' };
+    const picked = { ...tablet().header, batchSize: '50' };
+    delete picked.densityGPerMl;
+    const typed = { ...tablet().header, productItemId: 'new', productCode: 'NEW-1', productName: 'New product' };
+    const once = copiedHeader(typed, first, copiedKeys(typed, first));
+    expect(once.densityGPerMl).toBe('1.200');
+    const again = copiedHeader(once, picked, copiedKeys(once, picked));
+    expect(again.batchSize).toBe('50');
+    expect(again.densityGPerMl).toBeUndefined();
+    expect([again.productItemId, again.productCode, again.productName]).toEqual(['new', 'NEW-1', 'New product']);
+  });
+  it('B2: removing a stage removes it from the other stages\' "uses"', () => {
+    const d = tablet();
+    d.stages[0]!.produces = { name: 'syrup', holdHours: 24 };
+    d.stages[1]!.uses = [d.stages[0]!.key];
+    const gone = d.stages[0]!.key;
+    const stages = withoutStage(d.stages, 0);
+    expect(stages).toHaveLength(d.stages.length - 1);
+    expect(stages.some((s) => s.uses.includes(gone))).toBe(false);
+    expect(masterChecks({ ...d, stages }).map((p) => p.message).join('\n')).not.toMatch(/is not an earlier stage/);
   });
 });
