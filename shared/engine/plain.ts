@@ -18,7 +18,16 @@ const VERDICT = /:\s*(?:PASS|pass|within limits|FAIL|OUT OF LIMITS(?: \([^)]*\))
 /** A worked line without its closing verdict, its rounding written the one way of today (tidyRounding). */
 /** "1 units" / "1 packs" of a result worked out before the singular rule: "1 unit", "1 pack" (display only). */
 export const singular = (t: string) => t.replace(/(?<![\d.,])1 (unit|pack)s\b/g, '1 $1');
-export const withoutVerdict = (t: string) => singular(tidyRounding(t).replace(VERDICT, ''));
+export const withoutVerdict = (t: string) => groupedNumbers(singular(tidyRounding(t).replace(VERDICT, '')));
+
+/**
+ * Whole numbers of five digits or more with Indian thousands separators, as the pages show them ("25,000 vials"):
+ * screen round 3 Dec 2026 (D9, "50.0 mg × 25000 tablets" in "How it was worked out" and the batch PDF). A number in a
+ * code, a lot or batch number, a date or a decimal is left as it is. Display only.
+ */
+export const groupedNumbers = (text: string) =>
+  text.replace(/(?<![\w.,/:-])(?<!\b(?:[Ll]ot|[Bb]atch|[Nn]o\.?|[Rr]eport|[Rr]equest|AR|#) )\d{5,}(?![\w,/:-]|\.\d)/g, indianGroups);
+const indianGroups = (n: string) => `${n.slice(0, -3).replace(/\B(?=(\d{2})+$)/g, ',')},${n.slice(-3)}`;
 
 // A rounding to the limit's decimals as older records wrote it (display backlog item 6): one written out although it
 // changed nothing ("0.00 nos rounded to 0 decimals (as the limit is written) = 0 nos" reads "0 nos"), and one without

@@ -6,7 +6,7 @@ import { findBlock, latestBlock, type Block } from '../../../shared/blocks/index
 import { stepTitle } from '../../../shared/engine/batch.js';
 import type { Stored, Value } from '../../../shared/engine/index.js';
 import type { Kind } from '../../../shared/templates/index.js';
-import { HEADER_VALUES, materialLines, type Limit, type MasterDoc, type SettingValue, type Step } from '../../../shared/master/schema.js';
+import { lineName, HEADER_VALUES, materialLines, type Limit, type MasterDoc, type SettingValue, type Step } from '../../../shared/master/schema.js';
 import { usedFields, verdictless, workedExample } from './example.js';
 import { fieldChanges, goneWords, lineWords, refWords, HEADER_LABEL, kindOfUnit, neededKind, quantityChoices, toVersion, unitLabel, unitOptions, unitsOf, limitChange } from './model.js';
 import { lower, sentence, slotsOf, type Part } from './sentences.js';
@@ -195,7 +195,7 @@ function Slot({ doc, si, ti, block, settings, name, onChange, onFormula }: {
     const container = block.id.startsWith('container-');
     const lines = container ? doc.containers ?? [] : materialLines(doc).filter((l) => !doc.containers?.some((c) => c.key === l.key));
     return <span className="loose-material"><select className={cls} aria-label={s.label} value={typeof v === 'object' && 'formula' in v ? v.formula : ''} onChange={(e) => onChange(e.target.value ? { formula: e.target.value } : undefined)}>
-      <option value="">(choose a material)</option>{lines.map((l) => <option key={l.key} value={l.key}>{l.code} {l.name}</option>)}
+      <option value="">(choose a material)</option>{lines.map((l) => <option key={l.key} value={l.key}>{l.code} {lineName(doc, l)}</option>)}
       {/* Fix S5: a material no longer offered here stays shown, so the author picks another one (or removes the step). */}
       {typeof v === 'object' && 'formula' in v && !lines.some((l) => l.key === v.formula) && <option value={v.formula}>{materialLines(doc).some((l) => l.key === v.formula) ? `${lineWords(doc, v.formula)} (not a choice here)` : lineWords(doc, v.formula)}</option>}</select>
       {container && !lines.length && <span className="muted small"> Add the containers and closures from master data on the {onFormula ? <button type="button" className="link dark" style={{ minHeight: 0, padding: 0 }} onClick={onFormula}>Formula screen</button> : 'Formula screen'} first.</span>}</span>;
@@ -265,8 +265,8 @@ function QuantitySource({ doc, si, ti, label, kind, value, onChange, missing, no
         {lines && (
           <optgroup label="Formula: batch quantity">
             {doc.formula.flatMap((l) => [
-              <option key={`f${l.key}`} value={`f:${l.key}`}>{l.name}</option>,
-              ...(l.adjust ? [<option key={`fa${l.key}`} value={`fa:${l.key}`}>{l.name}, adjusted for the lot</option>] : []),
+              <option key={`f${l.key}`} value={`f:${l.key}`}>{lineName(doc, l)}</option>,
+              ...(l.adjust ? [<option key={`fa${l.key}`} value={`fa:${l.key}`}>{lineName(doc, l)}, adjusted for the lot</option>] : []),
             ])}
           </optgroup>
         )}

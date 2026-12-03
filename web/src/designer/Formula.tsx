@@ -5,7 +5,7 @@ import { useState } from 'react';
 import type { MasterData, MasterRow } from '../api-designer.js';
 import type { Problem } from '../../../shared/master/checks.js';
 import { lineQuantity } from '../../../shared/engine/index.js';
-import { materialLines, type Container, type FormulaLine, type MasterDoc } from '../../../shared/master/schema.js';
+import { lineName, materialLines, type Container, type FormulaLine, type MasterDoc } from '../../../shared/master/schema.js';
 import { AnswerBox, type OnAnswer } from './CheckPanel.js';
 import { move, newKey, qtyText, withoutContainer, withoutLine } from './model.js';
 import { Decimal, Order, Picker } from './ui.js';
@@ -170,7 +170,7 @@ function AdjustPanel({ doc, line, onChange, problems, onAnswer }: { doc: MasterD
           {others.length ? others.map((o) => (
             <label key={o.key} className="check"><input type="checkbox" checked={a.compensates?.includes(o.key) ?? false}
               onChange={(e) => put({ ...a, compensates: e.target.checked ? [...(a.compensates ?? []), o.key] : a.compensates?.filter((k) => k !== o.key) })} />
-              {line.name} makes up for the adjusted quantity of {o.name}</label>
+              {lineName(doc, line)} makes up for the adjusted quantity of {lineName(doc, o)}</label>
           )) : !stale.length && <p className="muted small">No adjusted material to compensate.</p>}
           {/* Fix S5: a ticked line that is no longer an adjusted line of the formula (removed, or no longer adjusted) is listed
               ticked, so the author can untick it (the master check refuses it). */}

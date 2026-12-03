@@ -33,11 +33,14 @@ function adjustText(doc: MasterDoc, l: FormulaLine): string {
   return `; at dispensing ${out.join(', then ')}`;
 }
 
+/** A count with its word, singular for one (screen round 3 Dec 2026: "the dispensing rooms RM-301" for one room). */
+export const counted = (n: number | string | undefined, one: string, many = `${one}s`) => `${n ?? '?'} ${Number(n) === 1 ? one : many}`;
+
 /** A hold time in hours, and in days when it is whole days of two or more: "720 hours (30 days)". */
-const holdText = (h: number | undefined) => (h === undefined ? '(not set)' : `${h} hours${h >= 48 && h % 24 === 0 ? ` (${h / 24} days)` : ''}`);
+const holdText = (h: number | undefined) => (h === undefined ? '(not set)' : `${counted(h, 'hour')}${h >= 48 && h % 24 === 0 ? ` (${h / 24} days)` : ''}`);
 
 function stageText(doc: MasterDoc, s: Stage): string {
-  const kind = s.kind === 'preparation' ? 'A preparation' : s.kind === 'sub-batch' ? `Done in ${s.count ?? '?'} sub-batches` : 'A stage';
+  const kind = s.kind === 'preparation' ? 'A preparation' : s.kind === 'sub-batch' ? `Done in ${counted(s.count, 'sub-batch', 'sub-batches')}` : 'A stage';
   const uses = s.uses.map((k) => doc.stages.find((x) => x.key === k)).map((x, n) => (x ? `${x.produces?.name ?? x.name} from ${x.name}` : `a stage no longer in this master (${s.uses[n]})`));
   return [`${kind}, the responsibility of the ${s.role || '(role not set)'}.`, s.aseptic ? 'Aseptic: its steps only for aseptic operators.' : '',
     `Machine types: ${s.machineTypes.join(', ') || 'any'}. Rooms: ${s.roomTypes.join(', ') || 'any'}.`,
@@ -64,10 +67,10 @@ export function stepText(doc: MasterDoc, t: Step, j: number, units?: Units): str
   };
   const loose = b.settings.filter((s) => !slots.has(s.name) && t.settings[s.name] !== undefined).map((s) => `${s.label.replace(/ \(formula line\)$/, '')}: ${shown(s.name)}.`);
   const calcs = b.calcs.map((c) => sentenceText(doc, b, t.settings, sentence(b, c)));
-  const flow = t.flow.kind === 'repeat-until' ? `Repeated until the check "${b.calcs.find((c) => c.name === ((t.flow.kind === 'repeat-until' && t.flow.stop) || b.stop))?.label ?? '(not chosen)'}" passes, at most ${t.flow.maxRounds ?? '?'} rounds${t.everyMinutes ? `, a round every ${t.everyMinutes} minutes` : ''}.`
+  const flow = t.flow.kind === 'repeat-until' ? `Repeated until the check "${b.calcs.find((c) => c.name === ((t.flow.kind === 'repeat-until' && t.flow.stop) || b.stop))?.label ?? '(not chosen)'}" passes, at most ${counted(t.flow.maxRounds, 'round')}${t.everyMinutes ? `, a round every ${counted(t.everyMinutes, 'minute')}` : ''}.`
     : t.flow.kind === 'optional-with-reason' ? 'Optional: it may be skipped with a reason.' : t.flow.kind === 'qa-hold' ? 'QA hold: QA releases it before the next step.' : '';
   // A round time on a step that does not repeat is still shown (the repeat-until sentence says it otherwise).
-  const every = t.everyMinutes && t.flow.kind !== 'repeat-until' ? `A round every ${t.everyMinutes} minutes.` : '';
+  const every = t.everyMinutes && t.flow.kind !== 'repeat-until' ? `A round every ${counted(t.everyMinutes, 'minute')}.` : '';
   // A step by its title as on the floor (with its material's name and code), never its internal key.
   const steps = doc.stages.find((s) => s.steps.includes(t))?.steps ?? [];
   const after = steps.findIndex((x) => x.key === t.orderAfter);
@@ -75,8 +78,8 @@ export function stepText(doc: MasterDoc, t: Step, j: number, units?: Units): str
   return [`${j + 1}. ${stepTitle(doc, t)}${t.block.version > 1 ? ` (block version ${t.block.version})` : ''}: ${t.instruction ?? b.instruction}`, ...loose, ...calcs,
     `Signed by the operator${t.checker ? ' and checked by a second person' : ''}${t.waitForCheck ? '; the next step waits for the check' : ''}.`,
     t.training ? neededText(t.training, t.checker) : '',
-    t.critical ? 'Critical step.' : '', t.minMinutes ? `Takes at least ${t.minMinutes} minutes.` : '', flow, every,
-    t.everyMinutesLater ? `After ${t.everyMinutesLater.afterMinutes} minutes, a round every ${t.everyMinutesLater.everyMinutes} minutes.` : '',
+    t.critical ? 'Critical step.' : '', t.minMinutes ? `Takes at least ${counted(t.minMinutes, 'minute')}.` : '', flow, every,
+    t.everyMinutesLater ? `After ${counted(t.everyMinutesLater.afterMinutes, 'minute')}, a round every ${counted(t.everyMinutesLater.everyMinutes, 'minute')}.` : '',
     t.onlyIf ? `Done only when the ${HEADER_WORDS[t.onlyIf.header]} is ${limitText(t.onlyIf.limit)}; otherwise left out.` : '',
     t.orderAfter ? `Order-critical: after step ${after < 0 ? goneWords(doc, 'step', `${doc.stages.find((x) => x.steps.includes(t))?.key ?? ''}/${t.orderAfter}`) : `${after + 1}. ${stepTitle(doc, steps[after]!)}`}.` : ''].filter(Boolean).join(' ');
 }
@@ -91,7 +94,7 @@ export function describeMaster(doc: MasterDoc, units?: Units, { items = false } 
   // The header lines of an injection master that a packing master shows too when it has them (it does not use them).
   const sterile: Line[] = [
     ...(h.route || h.claimPer ? [{ key: 'route', text: `${h.route ? `Made sterile by ${ROUTE[h.route]}` : 'Sterilisation route not chosen'}${h.claimPer ? `; label claim per ${h.claimPer}` : ''}.` }] : []),
-    ...(h.dispensingRooms?.length ? [{ key: 'dispensing', text: `Weighed in the dispensing rooms ${h.dispensingRooms.join(', ')}.` }] : []),
+    ...(h.dispensingRooms?.length ? [{ key: 'dispensing', text: `Weighed in the ${h.dispensingRooms.length === 1 ? 'dispensing room' : 'dispensing rooms'} ${h.dispensingRooms.join(', ')}.` }] : []),
   ];
   const formula: Section = { key: 'formula', title: 'Formula', lines: doc.formula.map((l) => ({ key: l.key,
     text: `${l.name} (${l.code}), ${ROLE[l.role]}: ${l.mg === undefined ? 'to volume (q.s.)' : `${l.mg} mg per ${h.batchUnit === 'units' ? 'unit' : 'mL'}`}${l.labelClaim ? ` (label claim ${l.labelClaim})` : ''}${l.batchQuantity ? ` (batch quantity written as ${l.batchQuantity})` : ''}${adjustText(doc, l)}.` })) };
@@ -105,7 +108,7 @@ export function describeMaster(doc: MasterDoc, units?: Units, { items = false } 
       ...(h.batchUnit !== 'units' || h.densityGPerMl || h.fillVolumeMl || h.fillExcessMl || h.densityAtC || h.fillAtC ? [{ key: 'liquid', text: `Also set in the header: batch ${batchText(doc)}.` }] : []),
       ...sterile,
       { key: 'pack', text: `${p.type[0]!.toUpperCase()}${p.type.slice(1)} of ${p.unitsPerPack} ${p.unitsPerPack === 1 ? 'filled unit' : 'filled units'}; ${p.packsPerCarton} ${p.packsPerCarton === 1 ? 'pack' : 'packs'} per outer carton (shipper).` },
-      { key: 'expiry', text: `Approved shelf life ${p.shelfLifeMonths} months; expiry ${p.expiryRule === 'same month' ? 'month of manufacture + shelf life' : 'month of manufacture + shelf life − 1'}.` },
+      { key: 'expiry', text: `Approved shelf life ${counted(p.shelfLifeMonths, 'month')}; expiry ${p.expiryRule === 'same month' ? 'month of manufacture + shelf life' : 'month of manufacture + shelf life − 1'}.` },
       { key: 'market', text: `For ${p.destination}${p.mrp ? `; MRP Rs. ${p.mrp} per pack` : ''}.` },
       // The GTIN is shown even without serialisation: it is part of the master.
       ...(p.serialisation || p.gtin ? [{ key: 'serialisation', text: `${p.serialisation ? 'Serialisation checked' : 'No serialisation'}${p.gtin ? `; pack GTIN ${p.gtin}` : ''}.` }] : []),

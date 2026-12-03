@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, ApiError, type Me } from '../api.js';
 import { SignDialog } from '../components/SignDialog.js';
 import {
-  blockOf, changed, go, headline, plainClock, plainLine, withoutVerdict, plainError, rawOf, sourceWords, stateLabel, stepLink, stepOf, stepTitle, timeLeft, tone, unitOf, useDispense, useLims, useLinked, useLinkedRead, useLogbookItems, valueText, words,
+  blockOf, changed, go, groupedNumbers, headline, plainClock, plainLine, withoutVerdict, plainError, rawOf, sourceWords, stateLabel, stepLink, stepOf, stepTitle, timeLeft, tone, unitOf, useDispense, useLims, useLinked, useLinkedRead, useLogbookItems, valueText, words,
   type BatchDetail, type DispenseRead, type Block, type Deviation, type ExceptionRow, type BlockField, type FloorEvent, type History, type PickItem, type Step, type StepRow, type Stored,
 } from '../api-floor.js';
 import { Alerts } from './BatchScreen.js';
@@ -551,7 +551,7 @@ function ResultCard({ label, r, mdUnit, big, stop, terminated }: { label: string
   if (!r.ok) return <div className="result warn"><div className="rh"><span>{label}</span></div><div className="shown">{r.message}</div></div>;
   const head = headline(r);
   const t = tone(r);
-  const h = head === null ? null : countWords(head, mdUnit);
+  const h = head === null ? null : groupedNumbers(countWords(head, mdUnit));
   // The stop check of a repeat-until round is not a failure until the rounds run out (the server says which: notYet).
   const cls = stop && t === 'bad' ? '' : t ?? '';
   // The chip is the one verdict: the worked lines lose theirs (owner, 17 Nov 2026).

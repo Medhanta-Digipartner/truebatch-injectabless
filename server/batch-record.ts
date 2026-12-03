@@ -5,7 +5,7 @@ import { findUnit } from '../shared/templates/index.js';
 import type { Content, TDocumentDefinitions } from 'pdfmake/interfaces.js';
 import { findBlock, labelled, type Block } from '../shared/blocks/index.js';
 import { materialLines, type Step } from '../shared/master/schema.js';
-import { batchText, batchView, deviations, exceptions, exceptionText, NOTE_EVENTS, deviationNumber, deviationText, fieldLabel, handFields, lateItems, lineQuantity, notYetText, followedBy, cutShort, terminatedText, TERMINATED_STATE, openSteps, PROVIDER_NAME, deviationStatusWords, stepTitle, unitName, countWords, headline, limitOf, withoutVerdict, statusWords, CERTIFICATE, handWhy, isHand, perPackText, trainingOf, trainingText, trainingTyped, skillText, qcReportText, requestWords, roomLines, ROOM_CLEARANCE, outOfLimitsThen, type DeviationStatus, type EventKind, type Source, type Stored, type StepView, type Value } from '../shared/engine/index.js';
+import { groupedNumbers, batchText, batchView, deviations, exceptions, exceptionText, NOTE_EVENTS, deviationNumber, deviationText, fieldLabel, handFields, lateItems, lineQuantity, notYetText, followedBy, cutShort, terminatedText, TERMINATED_STATE, openSteps, PROVIDER_NAME, deviationStatusWords, stepTitle, unitName, countWords, headline, limitOf, withoutVerdict, statusWords, CERTIFICATE, handWhy, isHand, perPackText, trainingOf, trainingText, trainingTyped, skillText, qcReportText, requestWords, roomLines, ROOM_CLEARANCE, outOfLimitsThen, type DeviationStatus, type EventKind, type Source, type Stored, type StepView, type Value } from '../shared/engine/index.js';
 import type { LoadedBatch } from './routes/batches.js';
 import { Dec, roundedText } from '../shared/templates/index.js';
 import { pageFrame, plant, runs } from './pdf.js';
@@ -289,8 +289,8 @@ function resultLines(block: Block, st: Step, v: StepView, who: (id: number | nul
     // the label is not said twice.
     // A figure leads, with its limit (owner, 17 Nov 2026); the worked lines follow without their verdict, which the
     // verdict line under them says once.
-    const h = headline(r) && counted(headline(r)!);
-    const limit = limitOf(r) && counted(limitOf(r)!);
+    const h = headline(r) && groupedNumbers(counted(headline(r)!));
+    const limit = limitOf(r) && groupedNumbers(counted(limitOf(r)!));
     const shown = withoutVerdict(text(r.shown));
     const lead = h ? `${label(name)}: ${h}${limit ? ` (limit ${limit})` : ''}` : shown.toLowerCase().startsWith(label(name).toLowerCase()) ? shown : `${label(name)}: ${shown}`;
     return [
