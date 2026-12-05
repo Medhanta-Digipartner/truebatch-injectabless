@@ -630,11 +630,15 @@ describe('the views TrueBatch publishes', () => {
     expect(await columns('batch_fact_v1')).toEqual([...batchwright, 'manufactured_on date', 'product_name text', 'master_version integer',
       'good_quantity numeric', 'good_unit text', 'yield_percent numeric', 'released_at timestamp with time zone', 'released_by text', 'status_text text']);
     expect(await columns('equipment_use_v1')).toEqual(['batch_number text', 'equipment_code text', 'equipment_type text', 'room_code text', 'step text',
-      'started_at timestamp with time zone', 'ended_at timestamp with time zone', 'read_at timestamp with time zone', 'data_as_of timestamp with time zone', 'step_name text']);
+      'started_at timestamp with time zone', 'ended_at timestamp with time zone', 'read_at timestamp with time zone', 'data_as_of timestamp with time zone', 'step_name text',
+      // Audit views round 2 (0049): the master-data id of the machine or room.
+      'equipment_master_id text']);
     expect(await columns('deviation_note_v1')).toEqual(['note_id bigint', 'source_ref text', 'batch_number text', 'product_code text', 'step text', 'note text',
       'reference text', 'status text', 'noted_at timestamp with time zone', 'read_at timestamp with time zone', 'data_as_of timestamp with time zone',
       // Owner decision 20 Nov 2026 (0025): the decision on a note without a number, and when it was sent to Deviations.
-      'decision text', 'sent_at timestamp with time zone']);
+      'decision text', 'sent_at timestamp with time zone',
+      // Audit views round 2 (0049): the reason given with the decision, when and by whom.
+      'decision_reason text', 'decided_at timestamp with time zone', 'decided_by text']);
   });
 
   it('the LEAD\'s and DIVE\' own queries read TrueBatch batches, the equipment they used and the notes', async () => {
@@ -837,6 +841,9 @@ describe('a note without a number is closed here or sent to DIVE (owner decision
   let b: { id: number; batchNo: string };
   const batch = async () => ((await as('dina', 'GET', `/api/batches/${b.id}`)).json() as { batch: { exceptions: Exc[]; contentHash: string } }).batch;
   const row = async (note: number) => (await t.owner.unsafe(`select decision, sent_at from ${t.schema}_report.deviation_note_v1 where note_id = $1`, [note]))[0] as unknown as { decision: string; sent_at: Date | null };
+  // Audit views round 2 (0049): the reason given with the decision, when and by whom.
+  const decided = async (note: number) => (await t.owner.unsafe(`select decision_reason, decided_at, decided_by, decided_at = coalesce(sent_at, decided_at) as same
+    from ${t.schema}_report.deviation_note_v1 where note_id = $1`, [note]))[0] as unknown as { decision_reason: string | null; decided_at: Date | null; decided_by: string | null; same: boolean | null };
   beforeAll(async () => { b = await issue(small([{ steps: [{ checker: true }, yieldStep] }])); });
 
   it('TI-21 send to DIVE: the view says "sent" with the time, so DIVE files it; only a person holding the permission decides, once', async () => {
@@ -844,6 +851,7 @@ describe('a note without a number is closed here or sent to DIVE (owner decision
     const [x] = (await batch()).exceptions;
     expect(x).toMatchObject({ decision: 'open' });
     expect(await row(x!.note)).toEqual({ decision: 'open', sent_at: null });
+    expect(await decided(x!.note)).toEqual({ decision_reason: null, decided_at: null, decided_by: null, same: null });
     // QA release alone is not the permission.
     expect((await as('meera', 'POST', `/api/batches/${b.id}/send-exception`, { note: x!.note, reason: 'Needs an investigation' })).statusCode).toBe(403);
     // Fix 30 Nov 2026: never in one click: a reason is asked (the screen confirms it in a dialog) and kept with the decision.
@@ -854,6 +862,8 @@ describe('a note without a number is closed here or sent to DIVE (owner decision
     const r = await row(x!.note);
     expect(r.decision).toBe('sent');
     expect(r.sent_at).toBeInstanceOf(Date);
+    // Sending is not signed: the person who sent it, by name; decided_at is sent_at.
+    expect(await decided(x!.note)).toMatchObject({ decision_reason: 'Needs an investigation', decided_by: 'DINA', same: true });
     expect((await as('dina', 'POST', `/api/batches/${b.id}/close-exception`, { note: x!.note, reason: 'x', proof: proofFor('dina'), contentHash: (await batch()).contentHash })).json())
       .toMatchObject({ problems: ['This note is already sent to DIVE.'] });
     const [audit] = await t.owner`select action from audit_log where object_type = 'batch' and object_id = ${String(b.id)} and action = 'batch.exception_sent'`;
@@ -867,11 +877,15 @@ describe('a note without a number is closed here or sent to DIVE (owner decision
     const res = await as('dina', 'POST', `/api/batches/${b.id}/close-exception`, { note: x.note, reason: 'Same mesh size, documented in the step', proof: proofFor('dina'), contentHash: (await batch()).contentHash });
     expect(res.statusCode, res.body).toBe(200);
     expect(await row(x.note)).toEqual({ decision: 'closed', sent_at: null });
+    // Closed here: the reason, the time of the decision and the name printed on its e-signature.
+    const d = await decided(x.note);
+    expect(d).toMatchObject({ decision_reason: 'Same mesh size, documented in the step', decided_by: 'DINA', same: true });
+    expect(d.decided_at).toBeInstanceOf(Date);
     expect((await batch()).exceptions.find((e) => e.note === x.note)).toMatchObject({ decision: 'closed', decided: { personName: 'DINA', payload: { reason: 'Same mesh size, documented in the step' } } });
     const [sig] = await t.owner`select meaning from signatures where object_type = 'batch_event' and object_id = ${(res.json() as { eventId: number }).eventId}`;
     expect(sig).toEqual({ meaning: 'exception_closed' });
-    const numbered = await t.owner.unsafe(`select decision, sent_at from ${t.schema}_report.deviation_note_v1 where batch_number = $1 and reference is not null`, [b.batchNo]);
-    expect(numbered).toEqual([{ decision: null, sent_at: null }]);
+    const numbered = await t.owner.unsafe(`select decision, sent_at, decision_reason, decided_at, decided_by from ${t.schema}_report.deviation_note_v1 where batch_number = $1 and reference is not null`, [b.batchNo]);
+    expect(numbered).toEqual([{ decision: null, sent_at: null, decision_reason: null, decided_at: null, decided_by: null }]);
     // QA's review lists both decisions.
     const rv = (await as('meera', 'GET', `/api/batches/${b.id}/review`)).json() as { exceptions: Exc[] };
     expect(rv.exceptions.map((e) => e.decision).sort()).toEqual(['closed', 'sent']);
@@ -925,6 +939,9 @@ describe('a note without a number is closed here or sent to DIVE (owner decision
     expect(await ends('EQ-USE-1')).toEqual([['RM-104', new Date('2026-11-15T10:00:00Z')]]);
     await t.owner`insert into batch_events (batch_id, kind, payload, person_id, at) values (${b2}, 'rejected', '{}', ${u!.id}, '2026-11-15 12:00+00')`;
     expect(await ends('EQ-USE-2')).toEqual([['RM-104', new Date('2026-11-15T12:00:00Z')]]);
+    // Audit views round 2 (0049): the master-data id the step pulled, so the auditor need not match codes.
+    expect(await t.owner.unsafe(`select batch_number, equipment_master_id from ${rep()}.equipment_use_v1 where batch_number like 'EQ-USE-%' and equipment_code = 'RM-104' order by batch_number`))
+      .toEqual([{ batch_number: 'EQ-USE-1', equipment_master_id: 'rm-104' }, { batch_number: 'EQ-USE-2', equipment_master_id: 'rm-104' }]);
   });
 
   it('equipment_use_v1: a room or machine named only in line clearance steps was used by the stage: its step_name is the stage (17 Nov 2026 run, F3)', async () => {

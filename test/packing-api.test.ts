@@ -371,6 +371,9 @@ describe('a packing batch from the filled units of a released batch', () => {
     expect(await lineUse()).toEqual({ ended: true });
     const eq = await t.owner.unsafe(`select equipment_code, equipment_type, room_code, step, step_name, ended_at is not null as ended from ${t.schema}_report.equipment_use_v1 where batch_number = $1`, [batchNo]);
     expect(eq.filter((x) => x.equipment_code === 'LL-01')).toEqual([{ equipment_code: 'LL-01', equipment_type: 'labelling line', room_code: 'PK-01', step: 'packing/clearance', step_name: 'Labelling and cartoning', ended: true }]);
+    // Audit views round 2 (0116): the master-data id the line was pulled with.
+    const [pulledLine] = await t.owner.unsafe(`select equipment_master_id from ${t.schema}_report.equipment_use_v1 where batch_number = $1 and equipment_code = 'LL-01'`, [batchNo]);
+    expect(pulledLine!.equipment_master_id).toBe('ln-1');
     // A9: the cartoner recorded at line set-up is in use by the batch too.
     expect(eq.filter((x) => x.equipment_code === 'CT-01')).toMatchObject([{ equipment_type: 'Cartoner', room_code: 'PK-01', ended: true }]);
     const used = await t.owner.unsafe(`select lot_number, material_code, material_master_id, quantity::text, unit, step, status
@@ -389,9 +392,11 @@ describe('a packing batch from the filled units of a released batch', () => {
     expect(await cols('material_use_v1')).toBe('batch_number text, lot_number text, material_code text, material_master_id text, quantity numeric, unit text, '
       + 'dispensed_at timestamp with time zone, step text, event_id bigint, status text, read_at timestamp with time zone, data_as_of timestamp with time zone, step_name text');
     expect(await cols('equipment_use_v1')).toBe('batch_number text, equipment_code text, equipment_type text, room_code text, step text, '
-      + 'started_at timestamp with time zone, ended_at timestamp with time zone, read_at timestamp with time zone, data_as_of timestamp with time zone, step_name text');
+      + 'started_at timestamp with time zone, ended_at timestamp with time zone, read_at timestamp with time zone, data_as_of timestamp with time zone, step_name text, '
+      + 'equipment_master_id text');
     expect(await cols('deviation_note_v1')).toBe('note_id bigint, source_ref text, batch_number text, product_code text, step text, note text, reference text, status text, '
-      + 'noted_at timestamp with time zone, read_at timestamp with time zone, data_as_of timestamp with time zone, decision text, sent_at timestamp with time zone');
+      + 'noted_at timestamp with time zone, read_at timestamp with time zone, data_as_of timestamp with time zone, decision text, sent_at timestamp with time zone, '
+      + 'decision_reason text, decided_at timestamp with time zone, decided_by text');
 
     // TI-P7: the line takes the next order once this one is finished.
     expect((await issue({ line: 'ln-1', bulk: 'TI260004', units: '5000' })).statusCode).toBe(200);

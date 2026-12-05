@@ -92,6 +92,8 @@ the leaflet, to QA release of the packed batch. Built the Logbook way, as TrueBa
   that clearance is not refused because the line is dirty), `step_name` at the end of both, quantities in the material's
   master-data unit (a count in e.g. nos), and `deviation_note_v1` with TrueBatch Injectables' columns (source_ref
   `truebatch_injectables_packing:note:<id>`), so the Deviations system files packing's notes too (late periodic checks).
+  `0116` (audit views round 2, as TrueBatch Injectables' `0049`): `deviation_note_v1` adds `decision_reason`, `decided_at` and
+  `decided_by` at the end; `equipment_use_v1` adds `equipment_master_id` (the master-data id the line or room was pulled with).
   **The bulk batch's open deviations** (whole-suite run, S24): QA's review lists the deviations the Deviations system
   still has open for the bulk batch packed (`deviation_v1` by its batch number, as the review's "deviations naming this
   batch"; `server/routes/batches.ts` bulkDeviations), and release waits until they are closed there. Without the link,
