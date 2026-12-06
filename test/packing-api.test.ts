@@ -99,7 +99,7 @@ describe('TrueBatch Injectables Packing: its own product on the platform', () =>
     expect([m.product, m.database]).toEqual(['truebatch_injectables_packing', 'truebatch_injectables_packing']);
     for (const p of m.permissions) expect(p.code).toMatch(/^truebatch_injectables_packing(\.[a-z0-9_]+)+$/);
     expect(m.reads.truebatch_injectables).toEqual(['batch_fact_v1']);
-    expect(m.publishes).toEqual(['packing_batch_v1', 'equipment_use_v1', 'material_use_v1', 'deviation_note_v1', 'lab_request_v1', 'master_lab_field_v1']);
+    expect(m.publishes).toEqual(['packing_batch_v1', 'equipment_use_v1', 'material_use_v1', 'deviation_note_v1', 'lab_request_v1', 'master_lab_field_v1', 'pack_v1']);
   });
 
   it('PL-06 the packing app login keeps the step events and signatures insert-only', async () => {
@@ -113,7 +113,7 @@ describe('TrueBatch Injectables Packing: its own product on the platform', () =>
 
   it('PL-06 packing publishes only its own views: no batch_fact_v1 (0022 skipped, 0112 drops the stray view)', async () => {
     const views = await t.owner.unsafe(`select viewname from pg_views where schemaname = $1 order by viewname`, [`${t.schema}_report`]);
-    expect(views.map((v) => v.viewname)).toEqual(['deviation_note_v1', 'equipment_use_v1', 'lab_request_v1', 'master_lab_field_v1', 'material_use_v1', 'packing_batch_v1']);
+    expect(views.map((v) => v.viewname)).toEqual(['deviation_note_v1', 'equipment_use_v1', 'lab_request_v1', 'master_lab_field_v1', 'material_use_v1', 'pack_v1', 'packing_batch_v1']);
   });
 });
 
@@ -363,6 +363,14 @@ describe('a packing batch from the filled units of a released batch', () => {
       .toEqual([{ released_at: relAt!.at, released_by: 'QA1' }]);
     // Loop round 5: the CoA QC approved it with, for MMS's FG lot (lot_v1.qc_report_ref).
     expect((await t.owner.unsafe(`select coa_number from ${t.schema}_report.packing_batch_v1 where coded_batch_number = 'TI260001'`))[0]!.coa_number).toBe('QC-26-0101');
+    // Auditor round 3: pack_v1 gives the pack type of the released product, under the pack's and the bulk's product codes
+    // (the codes QLIMS names them by), with the packing batches QA released of the master version.
+    const [packed] = await t.owner.unsafe(`select product_code, bulk_product_code, pack_type from ${t.schema}_report.packing_batch_v1 where coded_batch_number = 'TI260001'`);
+    const packs = await t.owner.unsafe(`select product_code, bulk_product_code, pack_type, master_state, released_batches, last_released_at
+      from ${t.schema}_report.pack_v1 where product_code = $1 and released_batches > 0`, [packed!.product_code]);
+    expect(packs).toHaveLength(1);
+    expect(packs[0]).toMatchObject({ product_code: packed!.product_code, bulk_product_code: packed!.bulk_product_code, pack_type: packed!.pack_type, master_state: 'effective' });
+    expect(packs[0]!.last_released_at.getTime()).toBeGreaterThanOrEqual(relAt!.at.getTime());
     // For the Logbook: the line used, as TrueBatch Injectables publishes its machines. For MMS: the packing materials issued,
     // per lot, in the material's unit, as TrueBatch Injectables publishes what it dispensed.
     const batchNo = (await loadBatch(t.sql, id))!.batch.batchNo;
