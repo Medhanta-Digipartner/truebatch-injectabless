@@ -112,6 +112,9 @@ the leaflet, to QA release of the packed batch. Built the Logbook way, as TrueBa
 - **Published for the auditor (round 3)**: `pack_v1`, one row per packing master version in force or once in force: the
   pack product and its bulk product (master-data codes, as QLIMS names them), pack type, units per pack, packs per
   carton, destination and the packing batches QA released of it, for stability coverage per pack type.
+  Round 4 (0118) adds `primary_container` at the end: vial, ampoule, syringe, cartridge, nebule, bag or bottle, read
+  from the bulk product's name (else the pack product's) by the words `batch_fact_v1` names the good units by; null when
+  neither name says.
 
 ## Left for later
 - A read-only line display.

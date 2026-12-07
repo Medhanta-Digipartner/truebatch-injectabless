@@ -366,10 +366,11 @@ describe('a packing batch from the filled units of a released batch', () => {
     // Auditor round 3: pack_v1 gives the pack type of the released product, under the pack's and the bulk's product codes
     // (the codes QLIMS names them by), with the packing batches QA released of the master version.
     const [packed] = await t.owner.unsafe(`select product_code, bulk_product_code, pack_type from ${t.schema}_report.packing_batch_v1 where coded_batch_number = 'TI260001'`);
-    const packs = await t.owner.unsafe(`select product_code, bulk_product_code, pack_type, master_state, released_batches, last_released_at
+    const packs = await t.owner.unsafe(`select product_code, bulk_product_code, pack_type, master_state, released_batches, last_released_at, primary_container
       from ${t.schema}_report.pack_v1 where product_code = $1 and released_batches > 0`, [packed!.product_code]);
     expect(packs).toHaveLength(1);
-    expect(packs[0]).toMatchObject({ product_code: packed!.product_code, bulk_product_code: packed!.bulk_product_code, pack_type: packed!.pack_type, master_state: 'effective' });
+    // Auditor round 4: the primary container, from the bulk product's name ("... (filled vials)").
+    expect(packs[0]).toMatchObject({ product_code: packed!.product_code, bulk_product_code: packed!.bulk_product_code, pack_type: packed!.pack_type, master_state: 'effective', primary_container: 'vial' });
     expect(packs[0]!.last_released_at.getTime()).toBeGreaterThanOrEqual(relAt!.at.getTime());
     // For the Logbook: the line used, as TrueBatch Injectables publishes its machines. For MMS: the packing materials issued,
     // per lot, in the material's unit, as TrueBatch Injectables publishes what it dispensed.
