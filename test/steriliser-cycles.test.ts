@@ -59,7 +59,10 @@ describe('steriliser_cycle_v1: the batch\'s sterilisation cycles, published for 
       'equipment_name text', 'equipment_type text', 'room_code text', 'cycle_type text', 'programme text', 'load text', 'controller_record_ref text',
       'started_at timestamp with time zone', 'ended_at timestamp with time zone', 'result text', 'exposure_min numeric', 'lowest_temp_c numeric', 'lowest_f0 numeric',
       'max_product_temp_c numeric', 'h2o2_ppm numeric', 'leak_rate numeric', 'units numeric', 'bi_id text', 'use_by date', 'signed ARRAY',
-      'read_at timestamp with time zone', 'data_as_of timestamp with time zone']);
+      'read_at timestamp with time zone', 'data_as_of timestamp with time zone',
+      // Release 1.28.42 (auditor request 18): added at the end.
+      'lethality_f0 numeric', 'validated_limits jsonb', 'cycle_recipe text', 'cycle_parameter text', 'cycle_parameter_unit text', 'phase_minutes jsonb',
+      'phase_lowest jsonb', 'phase_highest jsonb', 'within_recipe boolean', 'lethality_within_limit boolean']);
   });
 
   it('TI-24 a cycle is published once signed as performed, with its figures as corrected, its result and who signed', async () => {
@@ -94,6 +97,13 @@ describe('steriliser_cycle_v1: the batch\'s sterilisation cycles, published for 
       { cycle_id: `${p}2.1`, equipment_code: 'EQA-ISO-01', equipment_type: 'Isolator', room_code: 'RM-211', cycle_type: 'vhp', programme: null, load: null,
         controller_record_ref: 'ISO-01/0311', result: 'fail', exposure_min: null, lowest_temp_c: null, lowest_f0: null, max_product_temp_c: null, h2o2_ppm: '1.6',
         leak_rate: '0.02', units: null, bi_id: null, use_by: '2026-11-20', signed: ['performed'] },
+    ]);
+    // Release 1.28.42 (auditor request 18): the lethality and the master step's validated limits.
+    expect(await t.owner.unsafe(`select lethality_f0::text, validated_limits, lethality_within_limit from ${t.schema}_report.steriliser_cycle_v1
+      where batch_number = $1 order by cycle_id`, [b.batchNo])).toEqual([
+      { lethality_f0: null, validated_limits: { exposureLimit: lim('15', '30', 'min'), lowestLimit: lim('121', undefined, '°C') }, lethality_within_limit: null },
+      { lethality_f0: '16.5', validated_limits: { lethalityLimit: lim('15', undefined, 'F-min') }, lethality_within_limit: true },
+      { lethality_f0: null, validated_limits: { h2o2Limit: lim(undefined, '1', 'ppm') }, lethality_within_limit: null },
     ]);
   });
 

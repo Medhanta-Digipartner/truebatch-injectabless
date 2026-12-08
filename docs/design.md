@@ -429,6 +429,14 @@ answering) or **ok**.
     (EM plates read; for a plant without LIMS: with LIMS linked the master check warns that the step would type them
     again, `masterChecks(doc, { limsLinked })`, the designer told by `GET /api/links`) and `incubated-lab` (biological
     indicator and bioburden: the count is an in-process test, picked from LIMS by the round 40-44 rules).
+  - *Auditor views round 2 (release 1.28.42, `db/migrations/0050`, `0051`):* `step_signature_v1` (each e-signature on a
+    step: signer's core employee id, login, printed name, time, training recorded), `master_version_v1` (each master
+    version: prepared, checked, approved by and when, change control, effective from / to, batches issued),
+    `filter_integrity_v1` (each signed filter integrity test, pre-use or post-use, with method, result and passed),
+    `filtration_v1` (each signed filtration: filter train, bioburden sample, pressure, quantity), `inspection_v1` (each
+    signed 100 % visual inspection, CCI, headspace gas and AQL step, rejects per defect class); `steriliser_cycle_v1`
+    gets `lethality_f0`, `validated_limits`, the cycle recipe and phases and `within_recipe` at its end. Helper
+    `step_round_now` (base schema, not published).
   - *Sterilisation cycles: TrueBatch Injectables owns the cycles run for its batches.* The batch records the figures
     and checks them against the master's validated limits, as before (the F0 or FH as printed, the I20 lethality
     template where the master works it out), and publishes them as `report.steriliser_cycle_v1` (`db/migrations/0026`;

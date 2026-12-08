@@ -109,6 +109,10 @@ the leaflet, to QA release of the packed batch. Built the Logbook way, as TrueBa
   takes them off the batch's issues of that lot, the last first, never below 0: same columns and rows, MMS shows the
   returned material available again with no change there. Shared with TrueBatch Injectables (`db/migrations/0012`,
   `shared/engine/stock.ts`); see docs/design.md.
+- **Published for the auditor (release 1.28.42, `packing/migrations/0119`)**: `printed_material_v1` (each printed material
+  of a packing batch from issue and receipt check, specimens at line set-up, to reconciliation and the destruction of
+  coded leftovers), `line_check_v1` (each signed round of a line check with its values and whether all its checks
+  passed), `step_signature_v1` and `master_version_v1` as the manufacturing edition's.
 - **Published for the auditor (round 3)**: `pack_v1`, one row per packing master version in force or once in force: the
   pack product and its bulk product (master-data codes, as QLIMS names them), pack type, units per pack, packs per
   carton, destination and the packing batches QA released of it, for stability coverage per pack type.
