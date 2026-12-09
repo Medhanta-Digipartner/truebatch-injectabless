@@ -207,6 +207,10 @@ export const filterTest: Block = {
   instruction: 'Test the filter as the master says (test type, wetting fluid, temperature); record the tester result and its printout reference.',
   fields: [
     text('filterId', 'Filter ID'), { name: 'lot', label: 'Filter lot', kind: 'lot' },
+    // Release 1.28.44 (auditor, 8 Dec 2026): the filter's role and how many times it has been used, optional, in place
+    // (no new version: a recorded step that has neither shows nothing new).
+    { name: 'role', label: 'Filter role', kind: 'choice', options: ['sterilising', 'vent', 'clarifying'], optional: true },
+    num('useCount', 'Times this filter has been used (this use included)', 'nos', true),
     { name: 'when', label: 'When', kind: 'choice', options: ['pre-use after sterilisation', 'post-use'] },
     num('temperature', 'Test temperature', '°C'),
     { name: 'tester', label: 'Integrity tester', kind: 'machine', types: ['integrity'], notTypes: ['leak', 'closure', 'press'] },
@@ -315,6 +319,13 @@ export const depyrogenate: Block = {
     within('particleCheck', 'Particles at the exit', 'particles?', 'particleLimit?'), finished('running', 'Depyrogenation')],
 };
 
+// The chamber pressure and the independent recorder (a second temperature indicator, not the controller's) in exposure,
+// from the printouts: optional readings of a sterilising cycle (release 1.28.44, auditor 8 Dec 2026).
+const cycleReadings = [
+  num('chamberPressure', 'Chamber pressure in exposure (printout)', 'bar', true),
+  num('recorderTemp', 'Independent recorder: temperature in exposure', '°C', true),
+];
+
 // 13. Sterilise items (autoclave, dry heat, SIP, gas, RTU tub decontamination) (TI-24): the load and its use-by.
 export const sterilise: Block = {
   id: 'sterilise', version: 1, name: 'Sterilise items or equipment', checker: true,
@@ -326,6 +337,8 @@ export const sterilise: Block = {
       notTypesWhy: 'a terminal, superheated-water, water-cascade or steam-air steriliser is for filled, sealed containers. Items, parts and equipment need a saturated-steam autoclave with air removal, dry heat or SIP' },
     text('loadId', 'Load ID'), yes('pattern', 'Load pattern as validated'), text('printout', 'Cycle printout reference'),
     num('exposure', 'Time at sterilising temperature', 'min'), num('lowest', 'Lowest probe temperature in exposure', '°C'),
+    // Release 1.28.44 (auditor, 8 Dec 2026): optional, in place (no new version), in version 2 and terminal too.
+    ...cycleReadings,
     yes('indicator', 'Chemical indicator passed'), text('bi', 'Biological indicator ID (result later)', true),
     yes('dryIntact', 'Load dry, wraps intact'), { name: 'useBy', label: 'Use-by date of the load', kind: 'text', date: true, useBy: true },
   ],
@@ -505,6 +518,7 @@ export const terminalSterilise: Block = {
     { name: 'steriliser', label: 'Steriliser', kind: 'machine', types: ['autoclave', 'steriliser', 'sterilizer', 'oven'] },
     text('loadNo', 'Load number'), num('units', 'Units in the load', 'units'), yes('pattern', 'Load pattern as validated'), text('printout', 'Printout reference'),
     num('lowestF', 'Lowest probe lethality (printout)', 'F-min'), num('exposure', 'Exposure time', 'min'), num('maxProduct', 'Highest product temperature', '°C'),
+    ...cycleReadings,
     yes('indicators', 'Indicators passed'), yes('apart', 'Sterilised and unsterilised kept apart'), text('bi', 'Biological indicator ID (result later)', true),
   ],
   settings: [

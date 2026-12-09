@@ -4,6 +4,7 @@ import path from 'node:path';
 import { call, freshApp, login, proofFor, seedUser, type TestApp } from './helpers.js';
 import { small } from './engine-fixture.js';
 import { PACKING_PLAN } from '../packing/migrate.js';
+import { findBlock } from '../shared/blocks/index.js';
 
 // Duplicates review item 24 (owner rule 19 Nov 2026: the product that owns a job keeps it; a linked one reads it):
 // TrueBatch Injectables owns the sterilisation cycles run for its batches and publishes them as steriliser_cycle_v1;
@@ -62,7 +63,9 @@ describe('steriliser_cycle_v1: the batch\'s sterilisation cycles, published for 
       'read_at timestamp with time zone', 'data_as_of timestamp with time zone',
       // Release 1.28.42 (auditor request 18): added at the end.
       'lethality_f0 numeric', 'validated_limits jsonb', 'cycle_recipe text', 'cycle_parameter text', 'cycle_parameter_unit text', 'phase_minutes jsonb',
-      'phase_lowest jsonb', 'phase_highest jsonb', 'within_recipe boolean', 'lethality_within_limit boolean']);
+      'phase_lowest jsonb', 'phase_highest jsonb', 'within_recipe boolean', 'lethality_within_limit boolean',
+      // Release 1.28.44 (auditor 8 Dec): the optional chamber pressure and independent recorder readings, at the end.
+      'chamber_pressure_bar numeric', 'independent_recorder_temp_c numeric']);
   });
 
   it('TI-24 a cycle is published once signed as performed, with its figures as corrected, its result and who signed', async () => {
@@ -107,6 +110,35 @@ describe('steriliser_cycle_v1: the batch\'s sterilisation cycles, published for 
     ]);
   });
 
+  it('1.28.44: chamber pressure and the independent recorder, optional in the step; lowest_f0 of a version 2 load is its worked-out lethality', async () => {
+    const res = await as('author', 'POST', '/api/masters', { doc: small([{ steps: [steps[0]!, { ...steps[1]!, block: { id: 'terminal-sterilise', version: 2 },
+      settings: { medium: 'moist heat', lethalityLimit: lim('15', undefined, 'F-min'), readings: '3', interval: '1 min' } }, steps[3]!] }]) });
+    expect(res.statusCode, res.body).toBe(200);
+    const { id } = res.json() as { id: number };
+    for (const s of ['in_review', 'approved', 'effective']) await t.owner`update master_versions set state = ${s} where id = ${id}`;
+    const bb = await as('issuer', 'POST', '/api/batches', { masterVersionId: id, proof: proofFor('issuer') });
+    expect(bb.statusCode, bb.body).toBe(200);
+    const b = bb.json() as { id: number; batchNo: string };
+    await event(b.id, 0, 'started', { where: 'x' });
+    await event(b.id, 0, 'value', { values: { steriliser: machine('EQS-ATC-01', 'Autoclave'), chamberPressure: num('2.08', 'bar'), recorderTemp: num('121.6', '°C') }, results: {} });
+    await event(b.id, 0, 'done');
+    await event(b.id, 1, 'started', { where: 'y' });
+    await event(b.id, 1, 'value', { values: { steriliser: machine('EQS-ATC-02', 'Autoclave'), probe1: [num('121', '°C'), num('121.2', '°C'), num('121.1', '°C')] },
+      results: { lethality: { ...pass('17.2 F-min: within limits'), value: '17.2', unit: 'F-min' } } });
+    await event(b.id, 1, 'done');
+    expect(await t.owner.unsafe(`select lowest_f0::text, lethality_f0::text, chamber_pressure_bar::text, independent_recorder_temp_c::text
+      from ${t.schema}_report.steriliser_cycle_v1 where batch_number = $1 order by cycle_id`, [b.batchNo])).toEqual([
+      { lowest_f0: null, lethality_f0: null, chamber_pressure_bar: '2.08', independent_recorder_temp_c: '121.6' },
+      { lowest_f0: '17.2', lethality_f0: '17.2', chamber_pressure_bar: null, independent_recorder_temp_c: null },
+    ]);
+    // In the existing form, optional, for both versions of both blocks (no new block version).
+    for (const ref of [{ id: 'sterilise', version: 1 }, { id: 'sterilise', version: 2 }, { id: 'terminal-sterilise', version: 1 }, { id: 'terminal-sterilise', version: 2 }]) {
+      const f = findBlock(ref)!.fields;
+      expect(f.find((x) => x.name === 'chamberPressure'), ref.id).toMatchObject({ kind: 'number', unit: 'bar', optional: true });
+      expect(f.find((x) => x.name === 'recorderTemp'), ref.id).toMatchObject({ kind: 'number', unit: '°C', optional: true });
+    }
+  });
+
   it('a dry-heat oven or a SIP machine gives its cycle type; the depyrogenation tunnel and freeze-drying are not cycles here', async () => {
     const b = await issue();
     await event(b.id, 0, 'started', { where: 'x' });
@@ -121,5 +153,6 @@ describe('steriliser_cycle_v1: the batch\'s sterilisation cycles, published for 
     const m = JSON.parse(readFileSync(path.join(import.meta.dirname, '../ops/manifest.draft.json'), 'utf8')) as { publishes: string[] };
     expect(m.publishes).toContain('steriliser_cycle_v1');
     expect(PACKING_PLAN.dirs[0]!.skip).toContain('0026_steriliser_cycle.sql');
+    expect(PACKING_PLAN.dirs[0]!.skip).toContain('0052_auditor_fields.sql');
   });
 });

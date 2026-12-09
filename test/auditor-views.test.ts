@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { call, freshApp, login, proofFor, seedUser, type TestApp } from './helpers.js';
 import { small } from './engine-fixture.js';
+import { findBlock } from '../shared/blocks/index.js';
 
 // Release 1.28.42 (auditor views round 2): filter_integrity_v1 and filtration_v1 (request 3), inspection_v1 (request 12)
 // and step_signature_v1 (request 21), read from the step events and signatures as the record keeps them. The events are
@@ -62,7 +63,7 @@ describe('auditor views round 2 (release 1.28.42)', () => {
     const b = await issue();
     // Pre-use filter test: passed, checked by a second person. Post-use: recorded but not yet signed.
     await event(b.id, 0, 'started', { where: 'Stage 0 › Filter integrity test' });
-    await event(b.id, 0, 'value', { values: { filterId: 'F-0042', lot: 'FL-77', when: 'pre-use after sterilisation', temperature: num('21', '°C'),
+    await event(b.id, 0, 'value', { values: { filterId: 'F-0042', lot: 'FL-77', role: 'sterilising', useCount: num('3', 'nos'), when: 'pre-use after sterilisation', temperature: num('21', '°C'),
       tester: { code: 'EQI-FIT-01', name: 'Integrity tester', type: 'integrity tester' }, result: num('3.6', 'bar g'), printout: 'FIT-01/1208/01', asMaster: 'yes' },
       results: { filterCheck: ok('as the master'), integrity: ok('3.6 bar g: at least 3.2 bar g') } });
     await event(b.id, 0, 'done');
@@ -90,6 +91,14 @@ describe('auditor views round 2 (release 1.28.42)', () => {
       .toEqual([{ round: 1, filter_id: 'F-0042', filter_lot: 'FL-77', test_point: 'pre-use after sterilisation', filter_as_master: 'yes', test_method: 'bubble point', wetted_with: 'water',
         maker_limit: '3.2 bar g', result_value: '3.6', result_unit: 'bar g', test_temperature_c: '21', tester_code: 'EQI-FIT-01', printout_ref: 'FIT-01/1208/01',
         integrity_passed: true, within_limits: true, tested_by: 'OPER', emp: true, checked_by: 'CHKR' }]);
+    // Release 1.28.44 (auditor 8 Dec): the filter's role and use count, optional in the step, at the end of the view.
+    expect(await view('filter_integrity_v1', 'filter_role, filter_use_count::text', b.batchNo)).toEqual([{ filter_role: 'sterilising', filter_use_count: '3' }]);
+    const cols = await t.owner<{ c: string }[]>`select column_name as c from information_schema.columns
+      where table_schema = ${`${t.schema}_report`} and table_name = 'filter_integrity_v1' order by ordinal_position`;
+    expect(cols.map((r) => r.c).slice(-4)).toEqual(['read_at', 'data_as_of', 'filter_role', 'filter_use_count']);
+    const f = findBlock({ id: 'filter-test', version: 1 })!.fields;
+    expect(f.find((x) => x.name === 'role')).toMatchObject({ kind: 'choice', options: ['sterilising', 'vent', 'clarifying'], optional: true });
+    expect(f.find((x) => x.name === 'useCount')).toMatchObject({ kind: 'number', optional: true });
     expect(await view('filtration_v1', `filtration_kind, filter_ids, bioburden_sample_id, receiving_vessel_load, started, ended, pressure_difference_bar::text, filtered_quantity::text, within_limits, recorded_by, checked_by`, b.batchNo))
       .toEqual([{ filtration_kind: 'sterile', filter_ids: 'F-0041, F-0042', bioburden_sample_id: 'BB-11', receiving_vessel_load: 'L-18', started: '10:05', ended: '10:50',
         pressure_difference_bar: '2.4', filtered_quantity: '100', within_limits: false, recorded_by: 'OPER', checked_by: null }]);

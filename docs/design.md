@@ -437,6 +437,14 @@ answering) or **ok**.
     signed 100 % visual inspection, CCI, headspace gas and AQL step, rejects per defect class); `steriliser_cycle_v1`
     gets `lethality_f0`, `validated_limits`, the cycle recipe and phases and `within_recipe` at its end. Helper
     `step_round_now` (base schema, not published).
+  - *Auditor fields (release 1.28.44, `db/migrations/0052`):* optional fields in the existing steps, in place (no new
+    block version; a recorded step without them shows nothing new): the sterilise (versions 1 and 2) and
+    terminal-sterilise (versions 1 and 2) steps take the chamber pressure in exposure and the independent recorder's
+    temperature (a second indicator, not the controller's), published at the end of `steriliser_cycle_v1` as
+    `chamber_pressure_bar` and `independent_recorder_temp_c`; the filter test takes the filter's role (sterilising, vent,
+    clarifying: a fixed choice) and its use count, at the end of `filter_integrity_v1` as `filter_role` and
+    `filter_use_count`. `lowest_f0` of a version 2 terminal load (lethality worked out from the probes) is now that
+    lethality, as `lethality_f0`. The new number fields are in `reading_parameters`, so `reading_v1` publishes them.
   - *Sterilisation cycles: TrueBatch Injectables owns the cycles run for its batches.* The batch records the figures
     and checks them against the master's validated limits, as before (the F0 or FH as printed, the I20 lethality
     template where the master works it out), and publishes them as `report.steriliser_cycle_v1` (`db/migrations/0026`;
