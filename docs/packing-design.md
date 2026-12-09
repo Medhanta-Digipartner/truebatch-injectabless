@@ -119,6 +119,13 @@ the leaflet, to QA release of the packed batch. Built the Logbook way, as TrueBa
   Round 4 (0118) adds `primary_container` at the end: vial, ampoule, syringe, cartridge, nebule, bag or bottle, read
   from the bulk product's name (else the pack product's) by the words `batch_fact_v1` names the good units by; null when
   neither name says.
+- **Published for the auditor (release 1.28.44, `packing/migrations/0120`)**: `batch_certification_v1` as TrueBatch
+  Injectables' (and TrueBatch Tablets'), for the packing record: production's approval of the packing record, QC's
+  approval of the packed product, QA's decision. The bulk batch's deviations are checked at release but the check is not
+  recorded with it, so `bulk_batch_number`, `bulk_deviations_link` and `bulk_deviations_typed` stay null (kept for the
+  same shape as Tablets). The camera challenge step asks, optionally, which device was challenged (camera, code reader,
+  label counter) and when (start, every N packs, end, after a stop); `line_check_v1` gives both as its last columns
+  `challenge_device` and `challenge_when`.
 
 ## Left for later
 - A read-only line display.

@@ -445,6 +445,13 @@ answering) or **ok**.
     clarifying: a fixed choice) and its use count, at the end of `filter_integrity_v1` as `filter_role` and
     `filter_use_count`. `lowest_f0` of a version 2 terminal load (lethality worked out from the probes) is now that
     lethality, as `lethality_f0`. The new number fields are in `reading_parameters`, so `reading_v1` publishes them.
+  - *Release certification (release 1.28.44, `db/migrations/0053`, as TrueBatch Tablets):* `batch_certification_v1`,
+    one row per batch once production has approved its record or it is decided: production's approval (review), QC's
+    approval with its report number (LIMS or typed), QA's decision (released, rejected, terminated, abandoned) with each
+    signer's core employee id, login, printed name and time, the permission the app checks for the decision, its reason,
+    and the deviation notes closed and exceptions decided here on the way. `batch_id` and `master_version_id` are
+    `batch_fact_v1`'s and `master_version_v1`'s. Release itself refuses an open deviation, an undecided exception or a
+    yield out of limits, so these are never open on a released row.
   - *Sterilisation cycles: TrueBatch Injectables owns the cycles run for its batches.* The batch records the figures
     and checks them against the master's validated limits, as before (the F0 or FH as printed, the I20 lethality
     template where the master works it out), and publishes them as `report.steriliser_cycle_v1` (`db/migrations/0026`;

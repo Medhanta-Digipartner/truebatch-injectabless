@@ -4,6 +4,7 @@ import path from 'node:path';
 import { call, freshApp, login, proofFor, seedUser, type TestApp } from './helpers.js';
 import { small } from './engine-fixture.js';
 import { findBlock } from '../shared/blocks/index.js';
+import { PACKING_PLAN } from '../packing/migrate.js';
 
 // Release 1.28.42 (auditor views round 2): filter_integrity_v1 and filtration_v1 (request 3), inspection_v1 (request 12)
 // and step_signature_v1 (request 21), read from the step events and signatures as the record keeps them. The events are
@@ -56,7 +57,9 @@ const view = (v: string, cols: string, batchNo: string) => t.owner.unsafe(`selec
 describe('auditor views round 2 (release 1.28.42)', () => {
   it('the manifest publishes the new views; packing does not migrate the manufacturing ones', () => {
     const m = JSON.parse(readFileSync(path.join(import.meta.dirname, '../ops/manifest.draft.json'), 'utf8')) as { publishes: string[] };
-    for (const v of ['step_signature_v1', 'master_version_v1', 'filter_integrity_v1', 'filtration_v1', 'inspection_v1']) expect(m.publishes).toContain(v);
+    for (const v of ['step_signature_v1', 'master_version_v1', 'filter_integrity_v1', 'filtration_v1', 'inspection_v1', 'batch_certification_v1']) expect(m.publishes).toContain(v);
+    // Release 1.28.44: packing migrates its own batch_certification_v1 (packing/migrations/0120), not this one.
+    expect(PACKING_PLAN.dirs[0]!.skip).toContain('0053_batch_certification.sql');
   });
 
   it('filter integrity, filtration, 100 % inspection and step signatures, once signed done; an undone or unsigned round is not shown', async () => {

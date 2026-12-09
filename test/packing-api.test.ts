@@ -12,6 +12,7 @@ import { PACKING_APP_ROLE } from '../packing/migrate.js';
 import { call, freshApp, handLabels, login, proofFor, seedUser, TEST_DATABASE_URL, type TestApp } from './helpers.js';
 import { packing } from './packing-fixture.js';
 import { openSteps, returnsOf, usesOfLot } from '../shared/engine/index.js';
+import { findBlock } from '../shared/blocks/index.js';
 
 // TrueBatch Injectables Packing through its own server: its own permission codes, a packing batch issued from the filled
 // units of a RELEASED batch read from TrueBatch Injectables' batch_fact_v1 (a fake provider schema, read with packing's restricted login),
@@ -99,7 +100,7 @@ describe('TrueBatch Injectables Packing: its own product on the platform', () =>
     expect([m.product, m.database]).toEqual(['truebatch_injectables_packing', 'truebatch_injectables_packing']);
     for (const p of m.permissions) expect(p.code).toMatch(/^truebatch_injectables_packing(\.[a-z0-9_]+)+$/);
     expect(m.reads.truebatch_injectables).toEqual(['batch_fact_v1']);
-    expect(m.publishes).toEqual(['packing_batch_v1', 'equipment_use_v1', 'material_use_v1', 'deviation_note_v1', 'lab_request_v1', 'master_lab_field_v1', 'pack_v1', 'step_signature_v1', 'master_version_v1', 'printed_material_v1', 'line_check_v1']);
+    expect(m.publishes).toEqual(['packing_batch_v1', 'equipment_use_v1', 'material_use_v1', 'deviation_note_v1', 'lab_request_v1', 'master_lab_field_v1', 'pack_v1', 'step_signature_v1', 'master_version_v1', 'printed_material_v1', 'line_check_v1', 'batch_certification_v1']);
   });
 
   it('PL-06 the packing app login keeps the step events and signatures insert-only', async () => {
@@ -113,7 +114,7 @@ describe('TrueBatch Injectables Packing: its own product on the platform', () =>
 
   it('PL-06 packing publishes only its own views: no batch_fact_v1 (0022 skipped, 0112 drops the stray view)', async () => {
     const views = await t.owner.unsafe(`select viewname from pg_views where schemaname = $1 order by viewname`, [`${t.schema}_report`]);
-    expect(views.map((v) => v.viewname)).toEqual(['deviation_note_v1', 'equipment_use_v1', 'lab_request_v1', 'line_check_v1', 'master_lab_field_v1', 'master_version_v1', 'material_use_v1', 'pack_v1', 'packing_batch_v1', 'printed_material_v1', 'step_signature_v1']);
+    expect(views.map((v) => v.viewname)).toEqual(['batch_certification_v1', 'deviation_note_v1', 'equipment_use_v1', 'lab_request_v1', 'line_check_v1', 'master_lab_field_v1', 'master_version_v1', 'material_use_v1', 'pack_v1', 'packing_batch_v1', 'printed_material_v1', 'step_signature_v1']);
   });
 });
 
@@ -219,6 +220,11 @@ describe('a packing batch from the filled units of a released batch', () => {
     expect((await get(id)).batch).toMatchObject({ status: 'rejected', actions: [] });
     const no = (await t.owner<{ no: string }[]>`select batch_no as no from batches where id = ${id}`)[0]!.no;
     expect(await t.owner.unsafe(`select status from ${t.schema}_report.packing_batch_v1 where batch_number = $1`, [no])).toEqual([{ status: 'REJECTED' }]);
+    // Release 1.28.44: batch_certification_v1 gives the termination as QA's decision, with its reason and the permission checked.
+    expect(await t.owner.unsafe(`select decision, status, decided_by, decision_meaning, decision_permission, decision_reason, production_approved_at, bulk_batch_number,
+      batch_id = (select batch_id from ${t.schema}_report.packing_batch_v1 p where p.batch_number = c.batch_number) as same_batch_id
+      from ${t.schema}_report.batch_certification_v1 c where batch_number = $1`, [no])).toEqual([{ decision: 'terminated', status: 'rejected', decided_by: 'QA1', decision_meaning: 'rejected',
+      decision_permission: 'truebatch_injectables_packing.qa.release', decision_reason: 'Labelling line 2 down for repair', production_approved_at: null, bulk_batch_number: null, same_batch_id: true }]);
     // material_use_v1 gives back what went back to stores; the app counts the same (shared/engine/stock.ts).
     const used = await t.owner.unsafe(`select lot_number, quantity::text, unit from ${t.schema}_report.material_use_v1 where batch_number = $1 order by lot_number`, [no]);
     expect(used).toEqual([{ lot_number: 'LABEL-9', quantity: '4950', unit: 'nos' }, { lot_number: 'TRAY-9', quantity: '500', unit: 'nos' }]);
@@ -363,6 +369,17 @@ describe('a packing batch from the filled units of a released batch', () => {
       .toEqual([{ released_at: relAt!.at, released_by: 'QA1' }]);
     // Loop round 5: the CoA QC approved it with, for MMS's FG lot (lot_v1.qc_report_ref).
     expect((await t.owner.unsafe(`select coa_number from ${t.schema}_report.packing_batch_v1 where coded_batch_number = 'TI260001'`))[0]!.coa_number).toBe('QC-26-0101');
+    // Release 1.28.44 (auditor views round 4): the packing record's approval and the release certification, each signer
+    // with their core employee id. The bulk batch's deviations are checked at release but not recorded with it here, so
+    // bulk_batch_number and its link state stay null (TrueBatch Tablets records them).
+    const [cert] = await t.owner.unsafe(`select record_type, decision, status, decided_at, decided_by, decided_by_login, decided_by_employee_id is not null as has_employee, decision_meaning,
+        decision_permission, production_approved_by is not null as prod_approved, production_approved_by_employee_id is not null as prod_employee, qc_approved_by is not null as qc_approved,
+        qc_report_number, qc_report_source, deviations_closed_by_qa, exceptions_closed, exceptions_sent_to_dive, bulk_batch_number, bulk_deviations_link, bulk_deviations_typed
+      from ${t.schema}_report.batch_certification_v1 where batch_number = (select batch_no from batches where id = $1)`, [id]);
+    expect(cert).toEqual({ record_type: 'PACKAGING', decision: 'released', status: 'released', decided_at: relAt!.at, decided_by: 'QA1', decided_by_login: 'qa1', has_employee: true,
+      decision_meaning: 'released', decision_permission: 'truebatch_injectables_packing.qa.release', prod_approved: true, prod_employee: true, qc_approved: true,
+      qc_report_number: 'QC-26-0101', qc_report_source: 'hand', deviations_closed_by_qa: 0, exceptions_closed: 0, exceptions_sent_to_dive: 0, bulk_batch_number: null,
+      bulk_deviations_link: null, bulk_deviations_typed: null });
     // Auditor round 3: pack_v1 gives the pack type of the released product, under the pack's and the bulk's product codes
     // (the codes QLIMS names them by), with the packing batches QA released of the master version.
     const [packed] = await t.owner.unsafe(`select product_code, bulk_product_code, pack_type from ${t.schema}_report.packing_batch_v1 where coded_batch_number = 'TI260001'`);
@@ -540,5 +557,30 @@ describe('a packing batch from the filled units of a released batch', () => {
       await t.owner.unsafe(`delete from ${TB}.batch_fact_v1 where batch_number in ('TI260006', 'TI260007')`);
       await t.owner.unsafe(`alter table ${TB}.batch_fact_v1 drop column good_quantity`);
     }
+  });
+});
+
+describe('release 1.28.44: the camera challenge in line_check_v1', () => {
+  it('release 1.28.44: the code reader / camera / label counter challenge says which device and when (optional choices); line_check_v1 gives both', async () => {
+    const [u] = await t.owner<{ id: number }[]>`select id::int from users where username = 'op1'`;
+    const step = (key: string) => ({ key, block: { id: 'vision-challenge', version: 1 }, checker: true, settings: {} });
+    // A packing master with the challenge at the start and at the end of the line, recorded straight in the tables.
+    const doc = packing();
+    doc.stages.push({ ...doc.stages.at(-1)!, key: 'chal', name: 'Packing line', steps: [step('start'), step('end')] } as never);
+    const si = doc.stages.length - 1;
+    const [v] = await t.owner<{ id: number }[]>`insert into master_versions (version_no, doc, created_by) values (1, ${t.owner.json(doc as never)}, ${u!.id}) returning id::int`;
+    const [b] = await t.owner<{ id: number }[]>`insert into batches (batch_no, master_version_id, issued_by) values ('TIP-CHAL-1', ${v!.id}, ${u!.id}) returning id::int`;
+    const e = (s: number, kind: string, payload: object) => t.owner`insert into step_events (batch_id, stage, sub, step, round, kind, payload, person_id) values (${b!.id}, ${si}, 1, ${s}, 1, ${kind}, ${t.owner.json(payload as never)}, ${u!.id})`;
+    const yes = { wrongRejected: 'yes', missingRejected: 'yes', goodAccepted: 'yes' };
+    const ok = { challenge: { ok: true } };
+    await e(0, 'started', {}); await e(0, 'value', { values: { device: 'code reader', occasion: 'start', ...yes }, results: ok }); await e(0, 'done', {});
+    await e(1, 'started', {}); await e(1, 'value', { values: { ...yes, goodAccepted: 'no' }, results: { challenge: { ok: false } } }); await e(1, 'done', {});
+    expect(await t.owner.unsafe(`select step, check_type, within_limits, out_of_limit_checks, challenge_device, challenge_when from ${t.schema}_report.line_check_v1 where batch_number = 'TIP-CHAL-1' order by step`))
+      .toEqual([{ step: 'chal/end', check_type: 'vision-challenge', within_limits: false, out_of_limit_checks: 'challenge', challenge_device: null, challenge_when: null },
+        { step: 'chal/start', check_type: 'vision-challenge', within_limits: true, out_of_limit_checks: null, challenge_device: 'code reader', challenge_when: 'start' }]);
+    // The block offers both as optional choices from a fixed list.
+    const f = findBlock({ id: 'vision-challenge', version: 1 })!.fields;
+    expect(f.filter((x) => x.optional).map((x) => [x.name, x.kind, x.options])).toEqual([['device', 'choice', ['camera', 'code reader', 'label counter']],
+      ['occasion', 'choice', ['start', 'every N packs', 'end', 'after a stop']]]);
   });
 });

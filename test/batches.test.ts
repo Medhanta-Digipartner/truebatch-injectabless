@@ -472,6 +472,18 @@ describe('production approval, QC approval and QA release', () => {
     const [ev] = await t.owner<{ at: Date }[]>`select at from batch_events where batch_id = ${id} and kind = 'released'`;
     const [f] = await t.owner.unsafe(`select status, released, released_at, released_by from ${t.schema}_report.batch_fact_v1 where batch_number = (select batch_no from batches where id = $1)`, [id]);
     expect(f).toEqual({ status: 'RELEASED', released: true, released_at: ev!.at, released_by: 'MEERA' });
+    // Release 1.28.44 (auditor views round 4, ported from TrueBatch Tablets 7f5ea01): batch_certification_v1, the record's
+    // review, QC's approval and QA's release with each signer's core employee id, the permission checked and what was closed
+    // here on the way; its ids are batch_fact_v1's and master_version_v1's.
+    const [c] = await t.owner.unsafe(`select record_type, decision, status, decided_at, decided_by, decided_by_login, decided_by_employee_id = (select employee_id from users where username = 'meera') as same_employee,
+        decision_meaning, decision_permission, production_approved_by, production_approved_by_employee_id is not null as prod_employee, qc_approved_by, qc_report_number, qc_report_source,
+        deviations_closed_by_qa, exceptions_closed, exceptions_sent_to_dive, bulk_batch_number,
+        batch_id = (select batch_id from ${t.schema}_report.batch_fact_v1 f where f.batch_number = c.batch_number) as same_batch_id,
+        master_version_id in (select master_version_id from ${t.schema}_report.master_version_v1) as same_master_id
+      from ${t.schema}_report.batch_certification_v1 c where batch_number = (select batch_no from batches where id = $1)`, [id]);
+    expect(c).toEqual({ record_type: 'MANUFACTURING', decision: 'released', status: 'released', decided_at: ev!.at, decided_by: 'MEERA', decided_by_login: 'meera', same_employee: true,
+      decision_meaning: 'released', decision_permission: 'truebatch_injectables.qa.release', production_approved_by: 'SAM', prod_employee: true, qc_approved_by: 'QUINN', qc_report_number: 'QC-26-0042',
+      qc_report_source: 'hand', deviations_closed_by_qa: 1, exceptions_closed: 1, exceptions_sent_to_dive: 0, bulk_batch_number: null, same_batch_id: true, same_master_id: true });
     // 0022 (owner's "A", 18 Nov 2026): the ids carry this product's own prefix, never Tablets' ('truebatch:batch:').
     const [ids] = await t.owner.unsafe(`select f.batch_id::text = md5('truebatch_injectables:batch:' || $1::bigint)::uuid::text as own,
       f.mbr_version_id::text = md5('truebatch_injectables:master_version:' || b.master_version_id)::uuid::text as own_version
