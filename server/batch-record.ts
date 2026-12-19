@@ -527,7 +527,7 @@ export function batchRecordDoc(r: RecordInput, by: string, printedAt = new Date(
   ...(view.status !== 'released' && view.status !== 'rejected' ? [small(`This copy was made while the batch is ${statusWords(view.status, !!doc.pack)}: it is not a released record.`, { color: C.red, margin: [0, 4, 0, 0] })] : [])], unbreakable: true } as Content]);
 
   // The reports of the other products, each on its own page.
-  const pages = annexes.flatMap((a, i) => annexPage(a, i + 1, annexes.length, (id) => stepLink(id)));
+  const pages = annexes.flatMap((a, i) => annexPage(a, i + 1, annexes.length, (id) => stepLink(id), stepNumbers));
   annexes.forEach((a, i) => toc.push([`Annex ${i + 1}: ${annexName(a)}`, a.id]));
 
   // The contents in three columns, then the colours.

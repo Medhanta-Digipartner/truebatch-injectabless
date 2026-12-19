@@ -50,6 +50,17 @@ const down = (base: Omit<Annex, 'facts' | 'tables'>, provider: Provider): Annex 
   ({ ...base, facts: [], tables: [], problem: `${PROVIDER_NAME[provider]} did not answer when this copy was made: open the record again later to attach this report.` });
 const dash = (x: string | number | null | undefined) => (x === null || x === undefined || x === '' ? '—' : String(x));
 const figure = (x: string | number | null | undefined) => (x === null || x === undefined || x === '' || !Number.isFinite(Number(x)) ? '—' : String(Number(Number(x).toPrecision(5))));
+/** A machine reading as a person writes it: "DissolvedO2" is "Dissolved oxygen", "HotZoneTemp" is "Hot zone temperature". A written description stays as it is. */
+const READING_WORDS: Record<string, string> = { o2: 'oxygen', n2: 'nitrogen', temp: 'temperature', dp: 'pressure difference', rh: 'relative humidity', laf: 'laminar air flow' };
+export function readingName(tag: string): string {
+  if (/\s/.test(tag)) return tag;
+  if (/^(pH|F0)$/.test(tag)) return tag;
+  const size = /^(.*)Particles(05|5)$/.exec(tag);
+  const text = (size ? size[1]! : tag).replace(/_/g, ' ').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .split(' ').filter(Boolean).map((w) => READING_WORDS[w.toLowerCase()] ?? w.toLowerCase()).join(' ').replace(/\bgrade a\b/, 'grade A');
+  const full = size ? `${text ? `${text} ` : ''}particles ≥ ${size[2] === '05' ? '0.5' : '5'} µm` : text;
+  return full.replace(/^./, (c) => c.toUpperCase());
+}
 const words = (x: string | null) => (x ?? '').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const stepsOf = (steps: readonly Live[], ok: (id: string) => boolean) => steps.filter((s) => s.events.length && ok(s.step.block.id)).map((s) => s.id);
 
@@ -177,7 +188,7 @@ async function machines(app: FastifyInstance, l: LoadedBatch, steps: readonly Li
     const params = r.value.parameters.filter((p) => p.equipmentId === u.itemId);
     if (!params.length) return [];
     const alarms = r.value.alarms.filter((a) => a.equipmentId === u.itemId);
-    const name = (p: { tag: string; description: string | null }) => words(p.description && p.description !== p.tag ? p.description.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase() : p.tag.split('.').at(-1)!);
+    const name = (p: { tag: string; description: string | null }) => readingName(p.description && p.description !== p.tag ? p.description : p.tag.split('.').at(-1)!);
     // Judged on the time outside the limits, never on the lowest and highest alone (a heating and cooling phase is no failure).
     const out = params.some((p) => p.outsideSeconds > 0);
     const open = alarms.filter((a) => !a.acknowledgedBy).length;
@@ -188,7 +199,7 @@ async function machines(app: FastifyInstance, l: LoadedBatch, steps: readonly Li
         rows: params.map((p) => ({ cells: [name(p), dash(p.unit), String(p.n), figure(p.avg), figure(p.min), figure(p.max), p.lo || p.hi ? `${figure(p.lo)} to ${figure(p.hi)}` : 'No limit set',
           p.outsideSeconds ? `${Math.max(1, Math.round(p.outsideSeconds / 60))} min (heating and cooling included)` : 'None'], verdict: p.outsideSeconds || !(p.lo || p.hi) ? undefined : 'pass' as const })) },
       ...(alarms.length ? [{ title: 'Alarms during the batch', head: ['Parameter', 'Level', 'Started', 'Ended', 'Worst', 'Acknowledged by', 'Comment'], widths: [110, 55, 95, 95, 60, 100, '*'],
-        rows: alarms.map((a) => ({ cells: [words(a.tag.split('.').at(-1)!), `${words(a.level)} ${a.direction ?? ''}`.trim(), plant(a.start), a.end ? plant(a.end) : 'Still open', `${figure(a.worst)} ${a.unit ?? ''}`.trim(), a.acknowledgedBy ?? 'Not acknowledged', dash(a.comment)],
+        rows: alarms.map((a) => ({ cells: [readingName(a.tag.split('.').at(-1)!), `${words(a.level)} ${a.direction ?? ''}`.trim(), plant(a.start), a.end ? plant(a.end) : 'Still open', `${figure(a.worst)} ${a.unit ?? ''}`.trim(), a.acknowledgedBy ?? 'Not acknowledged', dash(a.comment)],
           verdict: a.acknowledgedBy ? undefined : 'fail' as const })) } satisfies AnnexTable] : [])],
       charts: params.map((p): AnnexChart => ({ title: name(p), unit: p.unit ?? '', points: r.value.points.filter((x) => x.tag === p.tag).map((x) => ({ at: x.at, value: x.avg })),
         ...(p.lo ? { low: Number(p.lo) } : {}), ...(p.hi ? { high: Number(p.hi) } : {}) })).filter((x) => x.points.length > 1) }];
@@ -206,6 +217,7 @@ export async function batchAnnexes(app: FastifyInstance, l: LoadedBatch): Promis
 /** One attached report as a PDF of its own: the same page as in the record. */
 export function annexDoc(a: Annex, l: LoadedBatch, by: string, demo = false) {
   const steps = new Map(live(l).map((v) => [v.id, v]));
-  const page = annexPage(a, 1, 1, (id) => small(steps.has(id) ? stepTitle(l.doc, steps.get(id)!.step) : id)).map((c, i) => (i ? c : { ...(c as object), pageBreak: undefined }));
+  const page = annexPage(a, 1, 1, (id) => small(steps.has(id) ? stepTitle(l.doc, steps.get(id)!.step) : id),
+    (ids) => small([...new Set(ids.map((id) => steps.get(id)?.key).filter((k) => !!k).sort((x, y) => x.stage - y.stage || x.step - y.step).map((k) => `${k.stage + 1}.${k.step + 1}`))].join(', '))).map((c, i) => (i ? c : { ...(c as object), pageBreak: undefined }));
   return pageFrame(`${annexName(a)}: batch ${l.batch.batchNo}`, by, page as Content[], new Date(), demo);
 }

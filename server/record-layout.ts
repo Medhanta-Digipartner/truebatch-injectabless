@@ -55,9 +55,11 @@ export function section(title: string, id: string, widths: (number | string)[], 
   if (rows.length <= 8) return [{ stack: [...heading(title, id), ...intro, of(rows)], unbreakable: true } as Content];
   // A long one: the heading is the table's first header row, so it never stands alone at the foot of a page and every
   // further page says what the list is.
-  const band = [{ stack: [...heading(title, id), ...intro], colSpan: head.length, margin: [-4, 0, 0, 0] }, ...head.slice(1).map(() => '')] as TableCell[];
+  // The place the contents and links lead to is in the first row below it: a repeated header would take the link to the last page.
+  const [first, ...others] = rows; const start = [{ stack: [anchor(id), first![0]!] }, ...first!.slice(1)] as TableCell[];
+  const band = [{ stack: [heading(title, id)[1]!, ...intro], colSpan: head.length, margin: [-4, 0, 0, 0] }, ...head.slice(1).map(() => '')] as TableCell[];
   const lines = list(2);
-  return [{ table: { headerRows: 2, keepWithHeaderRows: 3, dontBreakRows: true, widths, body: [band, head.map((h) => th(h)), ...rows] }, layout: { ...lines, hLineWidth: (n: number) => (n < 2 ? 0 : lines.hLineWidth(n)) } } as unknown as Content];
+  return [{ table: { headerRows: 2, keepWithHeaderRows: 3, dontBreakRows: true, widths, body: [band, head.map((h) => th(h)), start, ...others] }, layout: { ...lines, hLineWidth: (n: number) => (n < 2 ? 0 : lines.hLineWidth(n)) } } as unknown as Content];
 }
 /** Facts as label and value, `pairs` to a row. */
 export function factGrid(facts: readonly [Content | string, Content | string][], pairs: number, labelWidth: number): Content {
@@ -117,7 +119,7 @@ function annexTable(t: AnnexTable): Content {
 }
 export const annexName = (a: Annex) => [a.title, a.reference].filter(Boolean).join(' ');
 /** One attached report on its own page: what it is, where it was read from and when, the steps that rest on it. */
-export function annexPage(a: Annex, n: number, total: number, stepLink: (id: string) => Content): Content[] {
+export function annexPage(a: Annex, n: number, total: number, stepLink: (id: string) => Content, stepNumbers: (ids: readonly string[]) => Content): Content[] {
   const verdict = a.problem ? pill('Not available', C.failTint, { color: C.red }) : a.verdict === 'pass' ? pill('Pass', C.passTint, { color: C.pass }) : a.verdict === 'fail' ? pill('Fail', C.failTint, { color: C.red }) : pill('For information', C.neutral, { color: C.ink });
   const charts = a.charts?.filter((c) => c.points.length) ?? [];
   const chart = (c: AnnexChart): Content => ({ stack: [small(`${c.title}${c.unit ? ` (${c.unit})` : ''}`, { bold: true, margin: [0, 8, 0, 2] }), { svg: chartSvg(c), width: 380, font: 'Noto' }], unbreakable: true }) as unknown as Content;
@@ -130,7 +132,9 @@ export function annexPage(a: Annex, n: number, total: number, stepLink: (id: str
     { margin: [0, 5, 0, 5], columns: [
       { width: '*', stack: [small(`Read from ${a.source}, ${plant(a.asOf)}`, { color: C.grey }),
         ...(a.url ? [{ text: [{ text: 'Open the original in its own system: ', color: C.grey }, { text: a.url, link: a.url, color: C.brand, decoration: 'underline' }], fontSize: 7.5 } as Content] : [])] },
-      { width: '*', stack: a.steps.length ? [small('Used by step (go back):', { color: C.grey }), ...a.steps.map(stepLink)] : [] },
+      { width: '*', stack: !a.steps.length ? [] : a.steps.length <= 6 ? [small('Used by step (go back):', { color: C.grey }), ...a.steps.map(stepLink)]
+        // Many steps: their numbers on a line or two, each still a link, so the report itself starts on this page.
+        : [small('Used by steps (go back):', { color: C.grey }), stepNumbers(a.steps)] },
     ] } as Content,
     ...(a.problem ? [small(a.problem, { color: C.red, bold: true, fontSize: 9, margin: [0, 2, 0, 6] })] : []),
     ...(a.facts.length ? [factGrid(a.facts, 2, 110)] : []),
