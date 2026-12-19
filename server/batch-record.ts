@@ -8,6 +8,7 @@ import { materialLines, type Step } from '../shared/master/schema.js';
 import { groupedNumbers, batchText, batchView, deviations, exceptions, exceptionText, NOTE_EVENTS, deviationNumber, deviationText, fieldLabel, handFields, lateItems, lineQuantity, notYetText, followedBy, cutShort, terminatedText, TERMINATED_STATE, openSteps, PROVIDER_NAME, deviationStatusWords, stepTitle, unitName, countWords, headline, limitOf, withoutVerdict, statusWords, CERTIFICATE, handWhy, isHand, perPackText, trainingOf, trainingText, trainingTyped, skillText, qcReportText, requestWords, roomLines, ROOM_CLEARANCE, outOfLimitsThen, type DeviationStatus, type EventKind, type Source, type Stored, type StepView, type Value } from '../shared/engine/index.js';
 import type { LoadedBatch } from './routes/batches.js';
 import { Dec, roundedText } from '../shared/templates/index.js';
+import type { Annex } from './annex.js';
 import { pageFrame, plant, runs } from './pdf.js';
 import { plantText } from '../shared/plant-time.js';
 
@@ -16,7 +17,9 @@ export interface Signature { objectType: string; objectId: number; printedName: 
 // deviationsRead: the deviations as the Deviations system has them now (null without the link). units: master data's
 // units of the materials by item id, a quantity named as master data names the same unit (nos for units), as on screen.
 export interface RecordInput extends LoadedBatch { versionNo: number; issuedByName: string; signatures: Signature[]; deviationsRead?: ReadonlyMap<string, DeviationStatus> | null;
-  units?: ReadonlyMap<string, string> }
+  units?: ReadonlyMap<string, string>;
+  /** The reports of the other products, attached (server/annex.ts). */
+  annexes?: readonly Annex[] }
 
 const MEANING: Record<string, string> = {
   issued: 'Issued', performed: 'Performed', verified: 'Verified (second person)', released: 'Released', rejected: 'Rejected',
