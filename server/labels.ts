@@ -13,7 +13,7 @@ export function batchLabelsDoc(l: LoadedBatch, rooms: readonly MasterRoom[]): TD
       { columns: [{ width: '*', stack: [{ text: big, bold: true, fontSize: 22 }, { text: small, fontSize: 11, margin: [0, 4, 0, 0] }, { text: code, fontSize: 8, color: '#555', margin: [0, 12, 0, 0] }] }, { width: 130, qr: code, fit: 126, eccLevel: 'M' }], columnGap: 10 }],
     ...(last ? {} : { pageBreak: 'after' }),
   });
-  const list = rooms.filter((r) => r.active && l.doc.stages.some((s) => !roomRefusal(s, r)));
+  const list = rooms.filter((r) => r.active && l.doc.stages.some((s) => s.roomTypes.length > 0 && !roomRefusal(s, r)));
   return { pageSize: 'A6', pageOrientation: 'landscape', pageMargins: [18, 18, 18, 18], info: { title: `Labels ${l.batch.batchNo}` }, defaultStyle: { font: 'Noto' },
     content: [label('BATCH AT THIS LINE', l.batch.batchNo, `${h.productCode} ${h.productName}`, scan.batchCode({ batchNo: l.batch.batchNo, product: h.productCode }), !list.length),
       ...list.map((r, i) => label('ROOM / LINE', r.code, r.name, scan.roomCode(r.code), i === list.length - 1))] } as TDocumentDefinitions;

@@ -15,7 +15,7 @@ import { batchRecordDoc, type RecordInput, type Signature } from '../batch-recor
 import type { DeviationRead } from '../links.js';
 import { render, sendPdf } from '../pdf.js';
 import { handPlace, readScan } from '../scan.js';
-import { batchAnnexes } from '../annexes.js';
+import { annexDoc, batchAnnexes } from '../annexes.js';
 import { batchLabelsDoc } from '../labels.js';
 import { findBlock, labelled } from '../../shared/blocks/index.js';
 import { PACKING_LINE } from '../../shared/blocks/format.js';

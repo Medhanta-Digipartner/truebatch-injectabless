@@ -1,13 +1,15 @@
 import type { FastifyInstance } from 'fastify';
+import type { Content } from 'pdfmake/interfaces.js';
 import type { Step } from '../shared/master/schema.js';
 import { PLANT_TZ } from '../shared/plant-time.js';
 import { findBlock } from '../shared/blocks/index.js';
-import { openSteps, PROVIDER_NAME, type Provider, type StepView } from '../shared/engine/index.js';
+import { openSteps, PROVIDER_NAME, stepTitle, type Provider, type StepView } from '../shared/engine/index.js';
 import { WEIGHED } from '../shared/engine/dispense.js';
 import type { Annex, AnnexChart, AnnexRow, AnnexTable } from './annex.js';
 import type { LeadEntry } from './links.js';
 import { batchEm } from './pull.js';
-import { plant } from './pdf.js';
+import { pageFrame, plant } from './pdf.js';
+import { annexName, annexPage, small } from './record-layout.js';
 import type { LoadedBatch } from './routes/batches.js';
 
 // The reports of the other products attached to a batch record (client review, 19 Dec 2026): dispensing (MMS), cleaning,
@@ -199,4 +201,11 @@ export async function batchAnnexes(app: FastifyInstance, l: LoadedBatch): Promis
   const asOf = l.now.toISOString();
   const [a, b, c, d, e] = await Promise.all([dispensing(app, l, steps, asOf), equipment(app, l, steps, asOf), qc(app, l, steps, asOf), environment(app, l, steps, asOf), machines(app, l, steps, asOf)]);
   return [...a, ...b, ...c.filter((x) => x.kind === 'in-process'), ...d, ...e, ...c.filter((x) => x.kind !== 'in-process')];
+}
+
+/** One attached report as a PDF of its own: the same page as in the record. */
+export function annexDoc(a: Annex, l: LoadedBatch, by: string, demo = false) {
+  const steps = new Map(live(l).map((v) => [v.id, v]));
+  const page = annexPage(a, 1, 1, (id) => small(steps.has(id) ? stepTitle(l.doc, steps.get(id)!.step) : id)).map((c, i) => (i ? c : { ...(c as object), pageBreak: undefined }));
+  return pageFrame(`${annexName(a)}: batch ${l.batch.batchNo}`, by, page as Content[], new Date(), demo);
 }
