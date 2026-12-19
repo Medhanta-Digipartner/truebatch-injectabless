@@ -405,7 +405,9 @@ export function c4Observation(i: C4Input): Outcome<{ readonly triggersF3: boolea
     const failures = answers.filter((a) => !expected.includes(a)).length;
     const allowed = i.allowedFailures ?? 0;
     const pass = failures <= allowed;
-    const shown = `${i.question}: ${answers.length === 1 ? answers[0] : `${answers.length - failures} of ${answers.length} checks as expected (${expected.join(' / ')})`}: ${pass ? 'pass' : 'FAIL'}`;
+    // A code read back (a recipe) is written as it was typed; a wrong one says what was expected.
+    const one = /^(yes|no)$/.test(answers[0]!) ? answers[0]! : `${i.answers[0]!.trim()}${pass ? '' : ` (expected ${i.expected.map((e) => e.trim()).join(' / ')})`}`;
+    const shown = `${i.question}: ${answers.length === 1 ? one : `${answers.length - failures} of ${answers.length} checks as expected (${expected.join(' / ')})`}: ${pass ? 'pass' : 'FAIL'}`;
     const check: Check = { pass, level: pass ? 'pass' : 'fail', rounded: String(failures), shown };
     const done: Done & { triggersF3: boolean } = { ok: true, value: new Dec(failures), unit: 'units', check, shown, triggersF3: !pass };
     return done;

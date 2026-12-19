@@ -48,6 +48,7 @@ export function FieldInput({ f, unit, saved, picks = [], note, options = [], loa
   // A value typed but not saved yet (a reading typed before the lot was picked) is kept when the page reloads, and
   // saved again so the checks run against the new target; only a saved change from elsewhere replaces what is shown.
   const typed = useRef<Raw | null>(null);
+  const sending = useRef<string | null>(null);
   useEffect(() => {
     const t = typed.current;
     if (typeof t === 'string' && t.trim() && JSON.stringify(t.trim()) !== savedKey && onSave) { void save(t.trim()); return; }
@@ -57,9 +58,11 @@ export function FieldInput({ f, unit, saved, picks = [], note, options = [], loa
 
   const set = (v: Raw) => { setRaw(v); typed.current = v; setError(''); onChange?.(v); };
   const save = async (v: Raw | Pick) => {
-    if (!onSave || JSON.stringify(v) === savedKey) return;
-    setStatus('saving');
-    try { await onSave(v); typed.current = null; setStatus('saved'); } catch (e) { setStatus(''); setError(plainError(e)); }
+    const key = JSON.stringify(v);
+    // Enter saves, and leaving the field saves again: the same value on its way is sent once.
+    if (!onSave || key === savedKey || key === sending.current) return;
+    sending.current = key; setStatus('saving');
+    try { await onSave(v); typed.current = null; setStatus('saved'); } catch (e) { setStatus(''); setError(plainError(e)); } finally { sending.current = null; }
   };
   const blurSave = () => typeof raw === 'string' && raw.trim() && void save(raw.trim());
   const enter = (e: React.KeyboardEvent<HTMLInputElement>) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); };
