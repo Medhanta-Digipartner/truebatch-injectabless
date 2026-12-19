@@ -115,6 +115,12 @@
 .fl input.text { font-size: 1.15rem; min-height: 56px; border-radius: 10px; max-width: 420px; width: 100%; }
 .saved { color: var(--ok); font-size: .84rem; font-weight: 600; }
 .saving { color: var(--muted); font-size: .84rem; }
+/* A yes/no point is one row of a checklist: the point left, the answer right (a phone stacks them). */
+.fl-check { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 16px; padding: 8px 0; }
+.fl-check > .lbl { font-weight: 600; }
+.fl-check > .field-error { grid-column: 1 / -1; }
+.fl-check > .toggle button { min-width: 76px; min-height: 48px; }
+@media (max-width: 520px) { .fl-check { grid-template-columns: 1fr; } }
 .toggle { display: flex; flex-wrap: wrap; gap: 10px; }
 .toggle button { min-width: 120px; min-height: 56px; font-size: 1.05rem; font-weight: 600; border-radius: 10px; }
 .toggle button.on { background: var(--brand); border-color: var(--brand); color: #fff; }

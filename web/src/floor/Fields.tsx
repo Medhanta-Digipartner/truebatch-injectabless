@@ -181,7 +181,7 @@ export function FieldInput({ f, unit, saved, picks = [], note, options = [], loa
     </>;
   }
   return (
-    <div className="fl-field">
+    <div className={f.kind === 'yes-no' ? 'fl-field fl-check' : 'fl-field'}>
       <label className="lbl" htmlFor={f.count || (f.qc === true && results) || (f.qc === 'in_process' && inProcess) || ['yes-no', 'choice', 'machine', 'room', 'timer'].includes(f.kind) ? undefined : id}>
         <span>{f.label}{f.cpp && <b className="cpp" title="Critical process parameter">CPP</b>}{f.optional && !f.pulled && <small> (if it applies)</small>}</span>
         {status === 'saving' && <span className="saving">Saving…</span>}

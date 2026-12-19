@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, ApiError, type Me } from '../api.js';
 import { SignDialog } from '../components/SignDialog.js';
 import {
-  blockOf, changed, go, groupedNumbers, headline, plainClock, plainLine, withoutVerdict, plainError, rawOf, sourceWords, stateLabel, stepLink, stepOf, stepTitle, timeLeft, tone, unitOf, useDispense, useLims, useLinked, useLinkedRead, useLogbookItems, valueText, words,
+  blockOf, changed, go, groupedNumbers, headline, plainClock, plainLine, withoutVerdict, plainError, rawOf, sourceWords, stateLabel, stillMissing, stepLink, stepOf, stepTitle, timeLeft, tone, unitOf, useDispense, useLims, useLinked, useLinkedRead, useLogbookItems, valueText, words,
   type BatchDetail, type DispenseRead, type Block, type Deviation, type ExceptionRow, type BlockField, type FloorEvent, type History, type PickItem, type Step, type StepRow, type Stored,
 } from '../api-floor.js';
 import { Alerts } from './BatchScreen.js';
@@ -419,7 +419,7 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
           <button className="big" disabled={busy} onClick={() => void run(async () => { await post('start', {}, row.anotherRoom); go(stepLink(d.batch.id, row.anotherRoom!)); })}>Clear another room</button>
         </>)}
         {can('done') && (<>
-          <p className="why">{untrained ?? (row.problems.length ? row.problems.map(words).join(' ') : repeatUntil && stopFailed ? `${block.calcs.find((c) => c.name === stop)?.label} has not passed: sign this round, then repeat.` : row.needsResign ? 'Check the values and results, then sign again.' : 'Sign when every value is recorded.')}</p>
+          <p className="why">{untrained ?? (row.problems.length ? stillMissing(row.problems.map(words)) : repeatUntil && stopFailed ? `${block.calcs.find((c) => c.name === stop)?.label} has not passed: sign this round, then repeat.` : row.needsResign ? 'Check the values and results, then sign again.' : 'Sign when every value is recorded.')}</p>
           <button className="big primary" disabled={busy || row.problems.length > 0 || !!untrained} onClick={() => setDialog({ kind: repeatUntil && stopFailed ? 'repeat' : 'done' })}>
             {repeatUntil && stopFailed ? (st.everyMinutes ? 'Done: next check later' : `Done, repeat (round ${row.key.round + 1})`) : row.needsResign ? 'Sign again: done' : 'Done'}
           </button>

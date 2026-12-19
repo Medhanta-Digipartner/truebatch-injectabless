@@ -264,6 +264,16 @@ export function tone(r: Stored | undefined): 'ok' | 'bad' | 'warn' | null {
 
 /** A server message in plain words: times in plant time, each sentence ended. */
 export const words = (t: string) => plantText(t).replace(/([^.])$/, '$1.');
+/**
+ * Why Done is off, short enough for the bar at the foot of the screen: an empty checklist named its 17 missing points and
+ * covered half the step (seen on TI260022, 20 Dec 2026). Anything but a missing value is always said in full.
+ */
+export function stillMissing(problems: readonly string[]): string {
+  const missing = problems.flatMap((p) => /^(.+?) is not recorded\b/.exec(p)?.[1] ?? []);
+  if (missing.length <= 3) return problems.join(' ');
+  const rest = problems.filter((p) => !/^(.+?) is not recorded\b/.test(p));
+  return [...rest, `${missing.length} values still to record: ${missing.slice(0, 2).join(', ')} and ${missing.length - 2} more.`].join(' ');
+}
 
 /** Plain words for a refused action. */
 export function plainError(e: unknown): string {
