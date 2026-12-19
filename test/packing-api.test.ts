@@ -205,7 +205,7 @@ describe('a packing batch from the filled units of a released batch', () => {
     expect(b.batch.actions).toEqual(['terminate']);
     // In production the packing record says what is still to come.
     const live = pdfJson(batchRecordDoc(await recordInput(t.sql, (await loadBatch(t.sql, id))!), 'QA1'));
-    for (const text of ['not reconciled yet', '"not started"']) expect(live).toContain(text);
+    for (const text of ['not reconciled yet', '"Not started"']) expect(live).toContain(text);
     // The window asks, per lot issued, what went back to stores unused: up to what was issued, in the published unit.
     // The filled units issued come first: what went back of them can be issued to another packing batch (bulkLeft).
     expect((b.batch as unknown as { issued: object[] }).issued).toEqual([{ lot: 'TI260004', material: 'filled units PRD-001 · Examplocin 1 g injection (filled vials)', value: '5000', unit: 'units' }, { lot: 'LABEL-9', material: 'PM-101 · Vial label', value: '5250', unit: 'nos' }, { lot: 'TRAY-9', material: expect.stringMatching(/^PM-102 · /), value: '500', unit: 'nos' }]);
@@ -236,8 +236,8 @@ describe('a packing batch from the filled units of a released batch', () => {
     for (const text of ['Lot LABEL-9: 5250 nos · 1.2 Issue Vial label (PM-101)', 'not issued · 1.4 Issue Carton (PM-103)', 'not issued · 1.5 Issue Leaflet (PM-104)']) expect(record).toContain(text);
     expect(record).not.toContain('Lot —');
     // What it stopped before doing reads "terminated", never as still to come (owner, 16 Nov 2026).
-    for (const text of ['"not reconciled (terminated)"', '"terminated, not started"']) expect(record).toContain(text);
-    expect(record).not.toMatch(/\byet\b|"not started"|"in progress"/);
+    for (const text of ['"not reconciled (terminated)"', '"Terminated, not started"']) expect(record).toContain(text);
+    expect(record).not.toMatch(/\byet\b|"Not started"|"In progress"|so far/);
     expect((await issue({ line: 'ln-2', bulk: 'TI260004', units: '5000' })).statusCode).toBe(200);
   });
 
@@ -350,10 +350,12 @@ describe('a packing batch from the filled units of a released batch', () => {
     expect(pdf).not.toContain('9840 units used');
     // A count in master data's name for it (cartons in nos), as on screen and in MMS: the lots issued, the values; per pack in the
     // material's own word (display round, 20 Nov 2026).
-    for (const text of ['"10 labels per pack"', '"Quantity"', 'Lot CARTON-1: 1000 nos', 'Quantity issued: 1000 nos', 'Used in good packs: 984 nos']) expect(pdf).toContain(text);
-    for (const text of ['"10 units"', 'Lot CARTON-1: 1000 units', 'Quantity issued: 1000 units']) expect(pdf).not.toContain(text);
+    for (const text of ['"10 labels per pack"', '"Quantity"', 'Lot CARTON-1: 1000 nos']) expect(pdf).toContain(text);
+    // A label beside its value (the record's value grid), in master data's name for the count.
+    for (const re of [/"Quantity issued".{0,200}?"1000 nos"/, /"Used in good packs".{0,200}?"984 nos"/]) expect(pdf).toMatch(re);
+    for (const text of ['"10 units"', 'Lot CARTON-1: 1000 units', '"1000 units"']) expect(pdf).not.toContain(text);
     // A check's line that states its own question says it once.
-    expect(pdf).toContain('Packing finished: ');
+    expect(pdf).toContain('"Packing finished"');
     expect(pdf).not.toMatch(/Packing finished: Packing finished/i);
     const res = await as('qa1', 'GET', `/api/batches/${id}/pdf`);
     expect(res.headers['content-type']).toContain('application/pdf');

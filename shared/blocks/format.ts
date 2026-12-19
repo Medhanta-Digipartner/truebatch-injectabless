@@ -66,6 +66,8 @@ export const fieldSchema = z.object({
   // LIMS keeps one result with every value in order (10, then 30 after the second stage): this field takes the first
   // values, the next stage's field the rest.
   nextStage: name.optional(),
+  // A critical process parameter: marked CPP on screen and in the batch record.
+  cpp: z.boolean().optional(),
 }).strict();
 // A packing line: master data's labelling machines, cartoners, tray and blister packers, and packing lines.
 export const PACKING_LINE = ['label', 'carton', 'tray', 'blister', 'packing line'];
@@ -91,6 +93,8 @@ export const calcSchema = z.object({
   label: z.string().min(1),
   template: z.string(),
   args: z.record(z.string(), z.unknown()),
+  // The check of a critical process parameter: listed in the batch record's CPP summary.
+  cpp: z.boolean().optional(),
 }).strict();
 
 export const blockSchema = z.object({
