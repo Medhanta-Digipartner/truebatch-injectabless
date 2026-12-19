@@ -96,7 +96,8 @@ export function sentence(block: Block, c: Calc): Part[] {
       return [`The ${label} ${is} a sample of `, p(a.lotSize), ' at inspection level ', p(a.level), ', with ', ...classes, '; the defects found must not reach the reject number.'];
     }
     // Round 4: a question in two wordings (a printed packing material and an unprinted one), as the block states it.
-    case 'C4': return [`${String(typeof a.question === 'object' && a.question !== null && 'unprinted' in a.question ? `${String(a.question.unprinted)} (with the artwork version, when printed)` : a.question)}: the answer must be "${(a.expected as string[]).join('" or "')}".`];
+    case 'C4': return [`${String(typeof a.question === 'object' && a.question !== null && 'unprinted' in a.question ? `${String(a.question.unprinted)} (with the artwork version, when printed)` : a.question)}: the answer must be ${(a.expected as string[]).some((x) => x.startsWith('$')) ? '' : `"${(a.expected as string[]).join('" or "')}".`}`,
+      ...((a.expected as string[]).some((x) => x.startsWith('$')) ? [p((a.expected as string[])[0]), '.'] : [])];
     case 'C8': return [p(a.printed), ' must match ', a.kind === 'expiry' ? 'the expiry worked out from the date of manufacture of the filled units and the approved shelf life' : p(a.expected), '.'];
     case 'C9': return ['Each of ', p(a.codes), ' must carry the pack GTIN, the batch number and the expiry, with a serial not read before in this batch.'];
     case 'F2': return [p(a.current), ' must not differ by more than ', p((a.limit as { maxChange: unknown }).maxChange), ' from the previous round.'];

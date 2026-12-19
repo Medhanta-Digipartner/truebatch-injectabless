@@ -107,7 +107,7 @@ const TABLE: [string, Kind, Dec | string, string?][] = [
   ['particles/ft³', 'particles per volume', d(1000000).div('28316.846592')], // 1 ft³ = 0.028316846592 m³ exactly
   ['EU', 'endotoxin', '1'], ['EU/mL', 'endotoxin per volume', '1'], ['EU/mg', 'endotoxin per mass', '1'], ['EU/unit', 'endotoxin per unit', '1'],
   ['mOsm/kg', 'osmolality', '1'], ['mOsm/L', 'osmolarity', '1'], // two kinds: they never convert to each other
-  ['µg/mL', 'mass concentration', '0.001'], ['mg/L', 'mass concentration', '0.001'],
+  ['µg/mL', 'mass concentration', '0.001'], ['mg/L', 'mass concentration', '0.001'], ['µg/L', 'mass concentration', '0.000001'],
   ['mmol/L', 'molar concentration', '1'], ['mEq/L', 'charge concentration', '1'], ['mmol', 'amount', '1'],
   ['mg/mmol', 'mass per amount', '1'], // drug per amount of lipid (= g/mol)
   ['%v/v', 'volume fraction', '1'], ['ppm v/v', 'volume fraction', '0.0001'], // a gas fraction, never % w/w

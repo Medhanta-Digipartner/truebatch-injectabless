@@ -281,6 +281,8 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
       );
     }
     if (laterStage(f)) return null;
+    // Facts of a machine, room or label come with the pick or the scan; they are typed only where the machine or room was typed by hand.
+    if (f.pulled && v === undefined && !block.fields.some((x) => (x.kind === 'machine' || x.kind === 'room') && row.source[x.name]?.from === 'hand')) return null;
     const unit = shownUnit(f);
     const src = row.source[f.name];
     // Pulled through a link: shown, never typed over. Certificate values come only with an MMS lot. A pick from LIMS
@@ -303,7 +305,7 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
     const e = by[f.name];
     return (
       <div key={f.name} className="fl-field">
-        <div className="lbl"><span>{f.label}</span></div>
+        <div className="lbl"><span>{f.label}{f.cpp && <b className="cpp" title="Critical process parameter">CPP</b>}</span></div>
         <div className="recorded">
           <span>{valueText(v, mdUnit)}</span>
           {e && <span className="by">{e.personName ?? (e.payload.mmsPick ? 'MMS pick' : 'server')}, {plainClock(e.at)}</span>}

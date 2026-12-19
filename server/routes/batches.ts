@@ -8,12 +8,15 @@ import { dispensingRooms, isBalance, machineRefusal, roomRefusal } from '../../s
 import { weighTarget } from '../../shared/engine/values.js';
 import { atReadability, counts, pickRefusal, pickWords, WEIGHED, type Taken } from '../../shared/engine/dispense.js';
 import { dispenseChanged, dispenses, refreshRequirements, standingPickOf, takeFromMms, takenValues, weighs } from '../dispense.js';
-import { batchEm, handProblem, lineOf, MEDIA_FILL, mediaFillTyped, mfgDateProblem, pullBulk, pullCoa, pullInProcess, pullItem, pullLot, pullMediaFill, pullQcResult, pulledWords, usableCoas, usableInProcess, usableResults } from '../pull.js';
+import { batchEm, handProblem, lineOf, MEDIA_FILL, mediaFillTyped, mfgDateProblem, pullBulk, pullCoa, pullInProcess, pullItem, pullLot, pullMediaFill, pullQcResult, pullAir, pulledWords, usableCoas, usableInProcess, usableResults } from '../pull.js';
 import { SignError, authenticateSigner, contentHash, sign, signBody } from '../signatures.js';
 import { masterVersion } from './masters.js';
 import { batchRecordDoc, type RecordInput, type Signature } from '../batch-record.js';
 import type { DeviationRead } from '../links.js';
 import { render, sendPdf } from '../pdf.js';
+import { handPlace, readScan } from '../scan.js';
+import { batchAnnexes } from '../annexes.js';
+import { batchLabelsDoc } from '../labels.js';
 import { findBlock, labelled } from '../../shared/blocks/index.js';
 import { PACKING_LINE } from '../../shared/blocks/format.js';
 import { blocking, masterChecks } from '../../shared/master/checks.js';
@@ -294,6 +297,10 @@ async function readValues(app: FastifyInstance, tx: Tx, doc: MasterDoc, key: Ste
         const m = await pullMediaFill(app, block, item, rooms, now, PLANT_TZ);
         pulled = { ...pulled, values: { ...pulled.values, ...m.values }, sources: { ...pulled.sources, ...m.sources }, problems: [...pulled.problems, ...m.problems] };
       }
+      if (f.kind === 'room' && typeof step.settings.ahu === 'string' && step.settings.ahu.trim()) {
+        const air = await pullAir(app, block, step.settings.ahu, now);
+        pulled = { ...pulled, values: { ...pulled.values, ...air.values }, sources: { ...pulled.sources, ...air.sources } };
+      }
     } else {
       const v = readValue(f, x, '');
       if (typeof v !== 'string') { problems.push((v as { error: string }).error); continue; }
@@ -326,6 +333,15 @@ async function readValues(app: FastifyInstance, tx: Tx, doc: MasterDoc, key: Ste
     if (LINK_OF[f.kind]) continue;
     // The units issued, read with the batch above (a part issue, up to what is left).
     if (taken.has(name)) continue;
+    // Client review, 19 Dec 2026: a label's code is read by the server (server/scan.ts); what it finds is never typed.
+    if (f.scan) {
+      const read = await readScan(app, doc, key, f, String(x ?? ''), batchNo, openSteps(doc, events, now).steps);
+      if (read.problems.length) { problems.push(...read.problems); continue; }
+      Object.assign(out, read.values);
+      Object.assign(source, read.sources);
+      continue;
+    }
+    if (f.pulled && !handPlace(block, sources)) { problems.push(`${f.label} comes from ${block.fields.some((y) => y.scan) ? 'the code scanned' : 'LEAD with the machine or room'} and cannot be typed`); continue; }
     const setting = f.unit?.startsWith('$') ? step.settings[f.unit.slice(1)] : f.unit;
     // A QC result (readers round 2): picked from this batch's approved CoA in LIMS while it answers (a new pick replaces
     // an earlier one, as a correction); absent or down, typed by hand below, with a second-person check.
@@ -1003,8 +1019,32 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
     const id = parseId(req.params.id);
     const l = id === null ? null : await loadBatch(sql, id);
     if (!l) return reply.code(404).send({ error: 'not_found' });
-    const def = batchRecordDoc({ ...await recordInput(sql, l, app.master), deviationsRead: (await deviationsRead(app, l)).read }, req.user!.fullName, new Date(), app.demo);
+    const [input, devs, annexes] = await Promise.all([recordInput(sql, l, app.master), deviationsRead(app, l), batchAnnexes(app, l)]);
+    const def = batchRecordDoc({ ...input, deviationsRead: devs.read, annexes }, req.user!.fullName, new Date(), app.demo);
     return sendPdf(reply, `${l.doc.pack ? 'packing' : 'batch'}-record-${l.batch.batchNo}`, await render(def));
+  });
+
+  // The reports of the other products attached to the record (client review, 19 Dec 2026): the list, and each as its own PDF.
+  app.get<{ Params: { id: string } }>('/api/batches/:id/reports', anyUser, async (req, reply) => {
+    const id = parseId(req.params.id);
+    const l = id === null ? null : await loadBatch(sql, id);
+    if (!l) return reply.code(404).send({ error: 'not_found' });
+    return (await batchAnnexes(app, l)).map(({ id: annex, kind, title, reference, source, url, asOf, verdict, problem, steps }) => ({ id: annex, kind, title, reference, source, url, asOf, verdict, problem, steps }));
+  });
+  app.get<{ Params: { id: string; annex: string } }>('/api/batches/:id/reports/:annex/pdf', anyUser, async (req, reply) => {
+    const id = parseId(req.params.id);
+    const l = id === null ? null : await loadBatch(sql, id);
+    const a = l && (await batchAnnexes(app, l)).find((x) => x.id === req.params.annex);
+    if (!l || !a) return reply.code(404).send({ error: 'not_found' });
+    return sendPdf(reply, `${l.batch.batchNo}-${a.reference ?? a.title}`, await render(annexDoc(a, l, req.user!.fullName, app.demo)));
+  });
+
+  // The batch label and the codes of the areas its master names, for the scans at the line.
+  app.get<{ Params: { id: string } }>('/api/batches/:id/labels/pdf', anyUser, async (req, reply) => {
+    const id = parseId(req.params.id);
+    const l = id === null ? null : await loadBatch(sql, id);
+    if (!l) return reply.code(404).send({ error: 'not_found' });
+    return sendPdf(reply, `labels-${l.batch.batchNo}`, await render(batchLabelsDoc(l, await app.master.rooms())));
   });
 
   // Production approval, QC approval, release or rejection (each an e-signature), QA terminating a batch (a signed

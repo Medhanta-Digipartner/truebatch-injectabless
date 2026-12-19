@@ -13,6 +13,7 @@ import { FillingPanel } from './FillingPanel.js';
 import { Exceptions } from '../components/Exceptions.js';
 import { deviationText } from '../../../shared/engine/release.js';
 import { Terminate, terminatedText } from '../release/Terminate.js';
+import { Reports } from './Reports.js';
 import './floor.css';
 
 // One batch on the floor: its header, the stages as a progress bar and the alerts, then the overview, one step, or
@@ -49,7 +50,7 @@ export function BatchScreen({ me, id, step, approve }: { me: Me; id: number; ste
       {error && <p className="notice bad" role="alert">{error}</p>}
       {step ? (row ? <StepScreen me={me} d={d} blocks={blocks} row={row} now={now} reload={reload} /> : <p className="notice">This step is not open in the batch yet.</p>)
         : approve ? <Approval d={d} blocks={blocks} reload={reload} />
-        : <><Overview me={me} d={d} blocks={blocks} now={now} reload={() => reload()} /><DemoSkip me={me} d={d} reload={() => reload()} /></>}
+        : <><Overview me={me} d={d} blocks={blocks} now={now} reload={() => reload()} /><Reports batchId={d.batch.id} /><DemoSkip me={me} d={d} reload={() => reload()} /></>}
     </div>
   );
 }
@@ -76,6 +77,7 @@ export function BatchHeader({ d }: { d: BatchDetail }) {
       <span className="bh-side">
         <span className={`chip ${STATUS_CHIP[d.batch.status] ?? ''}`}>{statusText(d.batch.status, true)}</span>
         <a className="button" href={pdfLink(d.batch.id)} download>{product.packing ? 'Packing record' : 'Batch record'} (PDF)</a>
+        <a className="link" href={`/api/batches/${d.batch.id}/labels/pdf`} target="_blank" rel="noopener">Labels for the line (QR)</a>
       </span>
     </section>
   );

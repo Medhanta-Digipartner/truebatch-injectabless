@@ -32,6 +32,13 @@ export const fieldSchema = z.object({
   // choice: the fixed list.
   options: z.array(z.string().min(1)).optional(),
   optional: z.boolean().optional(),
+  // A critical process parameter (owner, 19 Dec 2026): marked so on screen and in the batch record, and listed there.
+  cpp: z.boolean().optional(),
+  // text: read from a label's code with a scanner (or typed from under the code): never kept as typed only, the server
+  // reads what the code says and refuses another batch, product, material, lot or area (server/scan.ts).
+  scan: z.enum(['material', 'batch', 'room']).optional(),
+  // Comes only from a link while it answers (the cleaning facts of a machine or room): never asked for then.
+  pulled: z.boolean().optional(),
   // text: a calendar date, picked from a date picker and kept as YYYY-MM-DD; shown as "31 Oct 2029".
   date: z.boolean().optional(),
   // Engine change 6: a date that is an item's use-by (a sterilised load, a decontaminated isolator, a held bulk): an
@@ -90,6 +97,8 @@ export const calcSchema = z.object({
   name,
   label: z.string().min(1),
   template: z.string(),
+  // A critical process parameter's check (owner, 19 Dec 2026).
+  cpp: z.boolean().optional(),
   args: z.record(z.string(), z.unknown()),
 }).strict();
 

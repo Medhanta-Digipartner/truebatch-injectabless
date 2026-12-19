@@ -155,6 +155,24 @@ export function FieldInput({ f, unit, saved, picks = [], note, options = [], loa
     input = onSave
       ? <div className="recorded">{saved !== undefined && <span>{valueText(saved)}</span>}<button type="button" className="big" disabled={disabled} onClick={() => void save('now')}>{saved === undefined ? 'Record the time now' : 'Record again'}</button></div>
       : <p className="muted">The server records the time when you save.</p>;
+  } else if (f.scan) {
+    // A label's code (client review, 19 Dec 2026): a scanner types it and presses Enter; every code stays in the box until
+    // "Check", so several containers are scanned one after another.
+    const text = raw as string;
+    const codes = text.split(/\s+/).filter(Boolean);
+    const submit = (e: FormEvent) => { e.preventDefault(); if (text.trim()) void save(text.trim()); };
+    input = f.scan === 'material' ? (
+      <form className="scan" onSubmit={submit}>
+        <textarea id={id} rows={Math.min(6, codes.length + 1)} autoComplete="off" spellCheck={false} value={text} disabled={disabled} maxLength={2000} placeholder="Scan each container, one after another" onChange={(e) => set(e.target.value)} />
+        <div className="scan-foot"><button className="big" type="submit" disabled={disabled || !codes.length || JSON.stringify(text.trim()) === savedKey}>Check {codes.length > 1 ? `these ${codes.length} codes` : 'the code'}</button>
+          <span className="muted small">{codes.length ? `${codes.length} scanned` : 'No scanner? Type the code printed under the label\'s picture.'}</span></div>
+      </form>
+    ) : (
+      <form className="scan" onSubmit={submit}>
+        <input id={id} className="text" autoComplete="off" spellCheck={false} value={text} disabled={disabled} maxLength={200} placeholder={f.scan === 'batch' ? 'Scan the batch label' : 'Scan the room or line'} onChange={(e) => set(e.target.value)} onBlur={blurSave} />
+        {!text && <span className="muted small">No scanner? Type the code printed under the label's picture.</span>}
+      </form>
+    );
   } else {
     input = <>
       <input id={id} className="text" type={f.date ? 'date' : 'text'} autoComplete="off" value={raw as string} disabled={disabled} maxLength={f.kind === 'lot' ? 60 : 2000} list={options.length ? `${id}-list` : undefined}
@@ -165,7 +183,7 @@ export function FieldInput({ f, unit, saved, picks = [], note, options = [], loa
   return (
     <div className="fl-field">
       <label className="lbl" htmlFor={f.count || (f.qc === true && results) || (f.qc === 'in_process' && inProcess) || ['yes-no', 'choice', 'machine', 'room', 'timer'].includes(f.kind) ? undefined : id}>
-        <span>{f.label}{f.optional && <small> (if it applies)</small>}</span>
+        <span>{f.label}{f.cpp && <b className="cpp" title="Critical process parameter">CPP</b>}{f.optional && !f.pulled && <small> (if it applies)</small>}</span>
         {status === 'saving' && <span className="saving">Saving…</span>}
         {status === 'saved' && <span className="saved">✓ Saved</span>}
       </label>

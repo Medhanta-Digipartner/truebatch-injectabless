@@ -207,3 +207,14 @@
 .all-go { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .all-filter { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
 .all-filter .search { flex: 1 1 260px; min-width: 0; }
+
+/* Client review, 19 Dec 2026: critical parameters, scanned codes and the reports attached to the record. */
+.cpp { display: inline-block; margin-left: 8px; padding: 0 7px; border-radius: 4px; background: #B8300C; color: #fff; font-size: .72rem; font-weight: 700; letter-spacing: .03em; vertical-align: 2px; }
+.scan { display: grid; gap: 8px; }
+.scan textarea { width: 100%; font: inherit; font-family: ui-monospace, monospace; font-size: .95rem; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; resize: vertical; background: transparent; color: inherit; }
+.scan-foot { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.reports { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.reports li { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-left: 4px solid #F7941D; border-radius: 8px; }
+.reports li.bad { border-left-color: var(--bad); }
+.reports li > span:first-child { flex: 1 1 260px; }
+.reports li small { display: block; color: var(--muted); }

@@ -2,6 +2,7 @@
 import type { Block } from './format.js';
 import * as common from './common.js';
 import * as special from './special.js';
+import { batchAtLine, dissolve2, filterTest2, filtration2, lineClearance2, machineAcceptance, makeUp2, materialAtLine, phAdjust2, recipeSelect, sensorChallenge, vehicle2 } from './control.js';
 import { blendUniformity } from './blend-uniformity.js';
 import { charge } from './charge.js';
 import { check } from './check.js';
@@ -46,6 +47,8 @@ export const BLOCKS: readonly Block[] = [
   ...Object.values(common),
   ...Object.values(special),
   containerIssue, containerIssue2, containerIssue3, containerReturn, containerReturn2,
+  // Client review, 19 Dec 2026: the controls of an auditable injectables record.
+  lineClearance2, machineAcceptance, batchAtLine, materialAtLine, recipeSelect, sensorChallenge, vehicle2, dissolve2, phAdjust2, makeUp2, filterTest2, filtration2,
   // Round 46 (Tablets, any edition): assembling devices (autoinjectors, safety syringes) from a component lot.
   deviceAssembly,
   // TrueBatch Injectables Packing, in the order of a packing record (forming and leak test: a blister pack only).

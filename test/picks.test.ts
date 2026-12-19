@@ -16,7 +16,9 @@ const TYPES = ['Balance', 'Analytical balance', 'Micro balance', 'IPC balance', 
   // Run 3, H9: the demo's washers, and processors that are not washers (the stopper processor, a fluid bed processor).
   'Vial washing machine', 'Ultrasonic washer', 'Stopper processor', 'Fluid bed processor',
   // End-to-end run 29 Nov 2026: the ampoule line's filler seals the ampoules (it has no capper).
-  'Ampoule filling and sealing machine'];
+  'Ampoule filling and sealing machine',
+  // Client review, 19 Dec 2026: the pH adjustment names its meter (never a freeze dryer or spectrophotometer by a chance "ph").
+  'pH meter', 'Spectrophotometer'];
 const MACHINES = TYPES.map((type, i) => ({ code: `EQ-${i}`, type, room: null }));
 const BALANCES = ['Balance', 'IPC balance', 'Platform balance'];
 const VESSELS = ['Manufacturing vessel', 'Compounding vessel', 'Mixing vessel'];
@@ -27,7 +29,7 @@ const OFFERS: Record<string, string[]> = {
   // A liquid filler, not the powder filler, a blow-fill-seal or a bag machine (whole-suite run, S18).
   'fill.machine': ['Vial filling machine', 'Syringe filling machine', 'Form-fill-seal machine', 'Ampoule filling and sealing machine'],
   'ffs-run.machine': ['Form-fill-seal machine', 'Blow-fill-seal machine', 'LVP bag filling machine'], 'powder-fill.machine': ['Powder filling machine'],
-  'lyo-load.dryer': ['Freeze dryer'], 'aseptic-ready.isolator': ['Isolator', 'RABS', 'Blow-fill-seal machine'], 'seal-check.capper': ['Capping machine', 'Vial crimper', 'Ampoule filling and sealing machine'], 'filter-test.tester': ['Filter integrity tester'], 'leak-test-100.machine': ['Leak tester (HVLD)', 'Container closure integrity tester'],
+  'ph-adjust.meter': ['pH meter'], 'filtration.receiver': [...VESSELS, 'Vial filling machine', 'Syringe filling machine', 'Ampoule filling and sealing machine'], 'lyo-load.dryer': ['Freeze dryer'], 'aseptic-ready.isolator': ['Isolator', 'RABS', 'Blow-fill-seal machine'], 'seal-check.capper': ['Capping machine', 'Vial crimper', 'Ampoule filling and sealing machine'], 'filter-test.tester': ['Filter integrity tester'], 'leak-test-100.machine': ['Leak tester (HVLD)', 'Container closure integrity tester'],
 };
 
 describe('machine pickers on the demo master-data types', () => {

@@ -49,6 +49,36 @@ export async function pullItem(app: FastifyInstance, block: Block, f: BlockField
     const facts: [string, string | null][] = [['clean', 'yes'], ['cleanedOn', s.cleanedAt], ['cleanedBy', s.cleanedBy]];
     for (const [name, v] of facts) if (v && block.fields.some((x) => x.name === name)) { out.values[name] = v; out.sources[name] = source; }
   }
+  // Client review, 19 Dec 2026: the whole status of the machine or room, and how its cleaning was accepted.
+  if (block.fields.some((x) => x.pulled)) {
+    const a = await app.links.logbook.accepted(item.itemId);
+    const { cleaning, sterilised } = a.state === 'ok' ? a.value : { cleaning: null, sterilised: null };
+    const facts: Record<string, string | null | undefined> = { state: stateWords(s.state), cleanedOn: s.cleanedAt ?? cleaning?.end, cleanedBy: s.cleanedBy ?? cleaning?.performedBy,
+      cleanedCheckedBy: cleaning?.verifiedBy, cleanedCheckedOn: cleaning?.verifiedAt, cleanUntil: s.cleanUntil, qualification: s.qualification, calibrationDue: s.calibrationDue, sterilisedOn: sterilised?.end };
+    for (const [name, v] of Object.entries(facts)) if (block.fields.some((x) => x.name === name)) { if (v) { out.values[name] = v; out.sources[name] = source; } else (out.cleared ??= []).push(name); }
+  }
+  return out;
+}
+
+/**
+ * The room's temperature, humidity and pressure difference from its air handling unit (HVAC), as the Historian has them
+ * (client review, 19 Dec 2026: environmental monitoring from the systems, not typed): the newest hour, at most two hours
+ * old. `unit`: the AHU the master names. Historian absent, down or silent: nothing is pulled and the values are typed.
+ */
+export const AIR: Record<string, RegExp> = { temperature: /RoomTemp$/, humidity: /RoomRH$/, pressure: /RoomDP$/ };
+export async function pullAir(app: FastifyInstance, block: Block, unit: string, now: Date): Promise<Pulled> {
+  const out = hand('historian', 'absent');
+  const ahu = (await app.master.equipment()).find((e) => e.code.toLowerCase() === unit.trim().toLowerCase());
+  if (!ahu) return out;
+  const r = await app.links.historian.air(ahu.itemId, new Date(now.getTime() - 2 * 3_600_000).toISOString(), now.toISOString());
+  if (r.state !== 'ok') return out;
+  for (const [name, tag] of Object.entries(AIR)) {
+    const f = block.fields.find((x) => x.name === name);
+    const x = r.value.filter((y) => tag.test(y.tag)).at(-1);
+    if (!f?.unit || !x) continue;
+    out.values[name] = { value: new Dec(x.avg).toDecimalPlaces(1).toString(), unit: f.unit };
+    out.sources[name] = { from: 'historian', asOf: x.at, shown: `${ahu.code} (HVAC) ${x.tag.split('.').at(-1)}, mean of the hour from ${x.at.slice(0, 19)}Z` };
+  }
   return out;
 }
 

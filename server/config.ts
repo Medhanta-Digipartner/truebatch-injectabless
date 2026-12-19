@@ -21,6 +21,8 @@ const schema = z.object({
   RECRUITMENT_DATABASE_URL: optionalUrl,
   // LIMS's coa_v1 and result_v1: QC's CoAs and results, picked where a step or QC approval asks for them.
   LIMS_DATABASE_URL: optionalUrl,
+  // The Historian's machine data of a batch, attached to its record (server/annexes.ts).
+  HISTORIAN_DATABASE_URL: optionalUrl,
   // Packing only: TrueBatch Injectables' published views (its released batches), TRUEBATCH_INJECTABLES_DATABASE_URL on
   // the platform (the packing product's own database is TRUEBATCH_INJECTABLES_PACKING_DATABASE_URL).
   INJECTABLES_LINK_URL: optionalUrl,
@@ -56,3 +58,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, product: Produc
  */
 export const siblingUrls = (env: NodeJS.ProcessEnv, product: Product, names: readonly string[]): Record<string, string> =>
   Object.fromEntries(names.filter((p) => p !== product.id).map((p) => [p, env[`${p.toUpperCase()}_DATABASE_URL`]?.trim() ?? '']).filter(([, u]) => u));
+
+/**
+ * The address of another Medhanta product, for a link in the record: every product of an installation stands on its own
+ * name under the platform's host (sign-on and this product's own address show it). Undefined when they do not.
+ */
+export function suiteUrl(issuer: string, redirect: string): (name: string) => string | undefined {
+  const host = new URL(issuer).host;
+  const u = new URL(redirect);
+  return (name) => (u.host !== host && u.host.endsWith(`.${host}`) ? `${u.protocol}//${name}.${host}` : undefined);
+}

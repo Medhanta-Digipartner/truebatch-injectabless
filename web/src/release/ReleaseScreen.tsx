@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Reports } from '../floor/Reports.js';
 import { api, can, MEANING_LABEL, type Me } from '../api.js';
 import { SignDialog } from '../components/SignDialog.js';
 import {
@@ -197,6 +198,8 @@ export function ReleaseScreen({ me, id }: { me: Me; id: number }) {
           <li key={i} className="sig"><b>{MEANING_LABEL[s.meaning] ?? s.meaning}</b><span>{s.printedName}</span>
             <small>{plainClock(s.signedAt)} · {s.step ? name(s.step) : s.objectType === 'batch' ? `Batch ${d.batch.batchNo} issued` : product.packing ? 'The packing record' : 'The batch record'}</small></li>))}</Group>
       </section>
+
+      <Reports batchId={id} />
 
       <section className="dash-panel" aria-label="Decision">
         <div className="panel-head"><h2>{qcTurn ? 'QC approval' : 'QA release'}</h2>

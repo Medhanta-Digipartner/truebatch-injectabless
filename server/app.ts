@@ -31,6 +31,8 @@ export interface AppOptions {
   master: Master;
   // The optional links to Deviations, QMS, Logbook and MMS; absent by default.
   links?: Links;
+  // The address of another product of the installation, by its name (server/config.ts suiteUrl); none: no links.
+  suite?: (name: string) => string | undefined;
   logger?: boolean;
   webRoot?: string;
   // Secure flag on the session cookie; off only for plain-HTTP development.
@@ -51,7 +53,7 @@ const isPagePath = (url: string): boolean => {
   return !/\/\./.test(p) && !/\.[a-z0-9]*[a-z][a-z0-9]*$/i.test(p);
 };
 
-export async function buildApp({ sql, signOn: core, master, links = noLinks(), proofKey = randomBytes(32), logger = false, webRoot, cookieSecure = true, product = INJECTABLES,
+export async function buildApp({ sql, signOn: core, master, links = noLinks(), suite = () => undefined, proofKey = randomBytes(32), logger = false, webRoot, cookieSecure = true, product = INJECTABLES,
   batchPrefix = product.batchPrefix, demo = false, simulated = false }: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger, trustProxy: true });
   const signOn = productSignOn(core, product);
@@ -60,6 +62,7 @@ export async function buildApp({ sql, signOn: core, master, links = noLinks(), p
   app.decorate('proofKey', proofKey);
   app.decorate('master', master);
   app.decorate('links', links);
+  app.decorate('suite', suite);
   app.decorate('batchPrefix', batchPrefix);
   app.decorate('demo', demo);
   app.decorate('simulated', simulated);
@@ -118,6 +121,7 @@ declare module 'fastify' {
     proofKey: Buffer;
     master: Master;
     links: Links;
+    suite: (name: string) => string | undefined;
     product: Product;
   }
 }

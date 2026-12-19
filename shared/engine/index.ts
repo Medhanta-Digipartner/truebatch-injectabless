@@ -11,3 +11,4 @@ export * from './training.js';
 export * from './lims.js';
 export * from './em.js';
 export * from './rooms.js';
+export * as scan from './scan.js';

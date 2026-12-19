@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { buildApp } from './app.js';
-import { loadConfig, siblingUrls } from './config.js';
+import { loadConfig, siblingUrls, suiteUrl } from './config.js';
 import { connect } from './db.js';
 import { oidcSignOn } from './signon.js';
 import { sqlMaster } from './master.js';
@@ -22,11 +22,11 @@ export async function start(product: Product, webRoot?: string) {
   const linked = (url?: string) => (url ? connect(url, { link: true }) : null);
   const providers = { deviations: linked(config.DEVIATIONS_DATABASE_URL), qms: linked(config.QMS_DATABASE_URL),
     logbook: linked(config.LOGBOOK_DATABASE_URL), mms: linked(config.MMS_DATABASE_URL), truebatch_injectables: linked(config.INJECTABLES_LINK_URL),
-    qual: linked(config.QUAL_DATABASE_URL), recruitment: linked(config.RECRUITMENT_DATABASE_URL), lims: linked(config.LIMS_DATABASE_URL) };
+    qual: linked(config.QUAL_DATABASE_URL), recruitment: linked(config.RECRUITMENT_DATABASE_URL), lims: linked(config.LIMS_DATABASE_URL), historian: linked(config.HISTORIAN_DATABASE_URL) };
   // Loop round 3: the other TrueBatch products' live material use (counted when a lot is issued).
   const siblings = Object.entries(siblingUrls(process.env, product, Object.keys(TRUEBATCH_PRODUCTS))).map(([p, url]) => ({ product: p, sql: linked(url) }));
   const app = await buildApp({ sql, signOn, proofKey, master: sqlMaster(md), links: links(providers, {}, siblings), logger: true, cookieSecure: config.COOKIE_SECURE,
-    batchPrefix: config.BATCH_PREFIX, product, webRoot, demo: isDemo(), simulated: isSimulated() });
+    batchPrefix: config.BATCH_PREFIX, product, webRoot, demo: isDemo(), simulated: isSimulated(), suite: suiteUrl(config.OIDC_ISSUER, config.OIDC_REDIRECT_URI) });
 
   await app.listen({ port: config.PORT, host: config.HOST });
   // A hold time or periodic check that ran over is recorded once (server/late.ts).
