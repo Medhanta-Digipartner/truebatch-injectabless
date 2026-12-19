@@ -41,7 +41,7 @@ export function roomOfValue(doc: MasterDoc, f: Pick<BlockField, 'kind' | 'types'
 
 /** A step instance as the rule reads it (shared/engine/batch.ts StepView). */
 export interface RoomRow { key: StepKey; state: State; values: Record<string, unknown>; events: readonly Pick<StepEvent, 'kind' | 'payload'>[] }
-export interface Cleared { round: number; room?: string; state: State }
+export interface Cleared { round: number; step: number; room?: string; state: State }
 export interface StageRooms {
   stage: number; sub: number;
   // The line clearance step of the stage.
@@ -59,11 +59,16 @@ export function stageRooms(doc: MasterDoc, rows: readonly RoomRow[], stage: numb
   const step = clearanceStep(doc, stage);
   if (step < 0) return null;
   const mine = rows.filter((r) => r.key.stage === stage && r.key.sub === sub);
-  const rounds = mine.filter((r) => r.key.step === step).sort((a, b) => a.key.round - b.key.round);
-  const roomField = findBlock(doc.stages[stage]!.steps[step]!.block)?.fields.find((f) => f.kind === 'room');
-  const cleared = rounds.map((r) => ({ round: r.key.round, state: r.state, ...(roomField && roomOfValue(doc, roomField, r.values[roomField.name]) ? { room: roomOfValue(doc, roomField, r.values[roomField.name])! } : {}) }));
+  // A master may give a room its own line clearance step further on (TI260022, 20 Dec 2026: the tunnel room after the
+  // washing room): it clears that room as a round of the first step does. Counted once it names its room.
+  const rounds = mine.filter((r) => clearsRoom(doc, r.key)).sort((a, b) => a.key.step - b.key.step || a.key.round - b.key.round);
+  const cleared = rounds.flatMap((r): Cleared[] => {
+    const f = findBlock(doc.stages[stage]!.steps[r.key.step]!.block)?.fields.find((x) => x.kind === 'room');
+    const room = f && roomOfValue(doc, f, r.values[f.name]);
+    return r.key.step === step || room ? [{ round: r.key.round, step: r.key.step, state: r.state, ...(room ? { room } : {}) }] : [];
+  });
   const used: string[] = [];
-  for (const r of mine.filter((x) => x.key.step !== step)) {
+  for (const r of mine.filter((x) => !clearsRoom(doc, x.key))) {
     const block = findBlock(doc.stages[stage]!.steps[r.key.step]!.block);
     for (const f of block?.fields ?? []) {
       const room = roomOfValue(doc, f, r.values[f.name]);
@@ -84,8 +89,8 @@ const where = (doc: MasterDoc, k: Pick<StepKey, 'stage' | 'sub'>) => `${doc.stag
 export function roomNotCleared(doc: MasterDoc, rows: readonly RoomRow[], key: StepKey, room: string): string | null {
   const s = stageRooms(doc, rows, key.stage, key.sub);
   if (!s) return null;
-  if (key.step === s.step) {
-    return s.cleared.some((c) => c.round !== key.round && same(c.room, room))
+  if (clearsRoom(doc, key)) {
+    return s.cleared.some((c) => (c.round !== key.round || c.step !== key.step) && same(c.room, room))
       ? `${room} already has its line clearance in ${where(doc, key)}. Pick the room not cleared yet.` : null;
   }
   const first = s.cleared[0]?.room;
@@ -106,7 +111,7 @@ export function anotherClearance(doc: MasterDoc, rows: readonly RoomRow[], stage
   if (!s) return { why: 'This stage has no line clearance step.' };
   const st = stages.find((x) => x.index === stage);
   if (!st?.open || st.closed) return { why: `${where(doc, { stage, sub })} is ${st?.closed ? 'closed' : 'not open'}: no other room can be cleared for it now.` };
-  const last = s.cleared.at(-1);
+  const last = s.cleared.filter((c) => c.step === s.step).at(-1);
   if (!last || !['done', 'done_awaiting_check', 'checked'].includes(last.state)) return { why: 'Finish and sign the line clearance first; then clear the next room.' };
   if (s.cleared.length >= MOST_ROOMS) return { why: `A stage clears at most ${MOST_ROOMS} rooms.` };
   return { key: { stage, sub, step: s.step, round: last.round + 1 } };

@@ -45,6 +45,23 @@ describe('one line clearance per room (shared/engine/rooms.ts)', () => {
     expect(roomNotCleared(doc, view(events).steps, key('0.1.1.1'), 'GRN-02')).toBeNull();
   });
 
+  it('a stage may name its own line clearance step for a second room: it clears that room like "Clear another room" (TI260022)', () => {
+    const two = small([{ name: 'Containers', kind: 'preparation', roomTypes: ['Granulation'], machineTypes: ['stirrer'], role: 'Operator', steps: [clearance, mixStep('mix-1'), { ...clearance, key: 'clearance-2' }, mixStep('mix-2')] }]);
+    const first = [...cleared('0.1.0.1', 'GRN-01'), ...['started', 'done'].map((x) => ev(x as 'started', '0.1.1.1'))];
+    const steps = (events: StepEvent[]) => openSteps(two, events, now).steps;
+    // The second clearance takes the room that is not cleared yet, never the first one again.
+    expect(roomNotCleared(two, steps(first), key('0.1.2.1'), 'GRN-02')).toBeNull();
+    expect(roomNotCleared(two, steps(first), key('0.1.2.1'), 'GRN-01')).toBe('GRN-01 already has its line clearance in Containers. Pick the room not cleared yet.');
+    // Not used before it is checked; then it is.
+    const signed = [...first, ...cleared('0.1.2.1', 'GRN-02', true, false)];
+    expect(roomNotCleared(two, steps(signed), key('0.1.3.1'), 'GRN-02')).toContain('is not checked yet');
+    const checked = [...signed, ev('checked', '0.1.2.1', { person: 2 })];
+    expect(roomNotCleared(two, steps(checked), key('0.1.3.1'), 'GRN-02')).toBeNull();
+    expect(roomNotCleared(two, steps(checked), key('0.1.3.1'), 'GRN-03')).toContain('has no line clearance');
+    // "Clear another room" still adds a round of the first clearance.
+    expect(anotherClearance(two, steps(checked), openSteps(two, checked, now).stages, 0, 1)).toEqual({ key: key('0.1.0.2') });
+  });
+
   it('a clearance started before the rule (no eachRoom on its start) runs as before: a batch in progress is never stopped mid-stage', () => {
     const v = view(cleared('0.1.0.1', 'GRN-01', false));
     expect(roomNotCleared(doc, v.steps, key('0.1.1.1'), 'GRN-02')).toBeNull();

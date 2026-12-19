@@ -53,7 +53,11 @@ export function section(title: string, id: string, widths: (number | string)[], 
   // The first rows stand with the heading (unbreakable); a short table stands whole.
   const of = (r: TableCell[][]) => ({ table: { headerRows: 1, dontBreakRows: true, widths, body: [head.map((h) => th(h)), ...r] }, layout: list(1) }) as Content;
   if (rows.length <= 8) return [{ stack: [...heading(title, id), ...intro, of(rows)], unbreakable: true } as Content];
-  return [...heading(title, id), ...intro, { table: { headerRows: 1, keepWithHeaderRows: 3, dontBreakRows: true, widths, body: [head.map((h) => th(h)), ...rows] }, layout: list(1) } as Content];
+  // A long one: the heading is the table's first header row, so it never stands alone at the foot of a page and every
+  // further page says what the list is.
+  const band = [{ stack: [...heading(title, id), ...intro], colSpan: head.length, margin: [-4, 0, 0, 0] }, ...head.slice(1).map(() => '')] as TableCell[];
+  const lines = list(2);
+  return [{ table: { headerRows: 2, keepWithHeaderRows: 3, dontBreakRows: true, widths, body: [band, head.map((h) => th(h)), ...rows] }, layout: { ...lines, hLineWidth: (n: number) => (n < 2 ? 0 : lines.hLineWidth(n)) } } as unknown as Content];
 }
 /** Facts as label and value, `pairs` to a row. */
 export function factGrid(facts: readonly [string, Content | string][], pairs: number, labelWidth: number): Content {

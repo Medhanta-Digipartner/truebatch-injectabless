@@ -456,7 +456,7 @@ export function batchRecordDoc(r: RecordInput, by: string, printedAt = new Date(
     // The stage's band keeps with its first step.
     const first = parts.shift();
     const stage: Content[] = !first ? [{ stack: [...head, { text: 'No steps.', italics: true, fontSize: 8 }], unbreakable: true }]
-      : first.tall < 340 ? [{ stack: [...head, { ...(first.content as object), unbreakable: undefined } as unknown as Content], unbreakable: true }] : [{ stack: head, unbreakable: true }, first.content];
+      : first.tall < 400 ? [{ stack: [...head, { ...(first.content as object), unbreakable: undefined } as unknown as Content], unbreakable: true }] : [{ stack: head, unbreakable: true }, first.content];
     add(`Stage ${si + 1}: ${s.name}`, stageAt(si), [...stage, ...parts.map((p) => p.content)]);
   });
 
