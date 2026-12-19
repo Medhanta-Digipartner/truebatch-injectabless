@@ -116,7 +116,7 @@ export function batchRecordDoc(r: RecordInput, by: string, printedAt = new Date(
     if (!blockOf.has(k)) { const b = findBlock(stepOf(v).block); blockOf.set(k, b && { ...b, fields: labelled(b.fields, stepOf(v).settings) }); }
     return blockOf.get(k);
   };
-  const workedOf = new Map(steps.map((v) => { const b = blockFor(v); return [v.id, b ? workedLines(b, v, cutShort(ended, v, steps), unitOf(v), followedBy(v, steps)) : []] as const; }));
+  const workedOf = new Map(steps.map((v) => { const b = blockFor(v); return [v.id, b ? workedLines(b, v, cutShort(ended, v, steps), unitOf(v), followedBy(v, steps)).map((w) => asTyped(w, v)) : []] as const; }));
   const bad = (v: StepView) => workedOf.get(v.id)!.some((w) => w.error || w.verdicts.some((x) => x.kind === 'fail'));
   const count = (vs: readonly StepView[], kind: Verdict['kind']) => vs.reduce((n, v) => n + workedOf.get(v.id)!.reduce((m, w) => m + w.verdicts.filter((x) => x.kind === kind).length, 0), 0);
 
@@ -207,9 +207,16 @@ export function batchRecordDoc(r: RecordInput, by: string, printedAt = new Date(
   });
   if (cpps.length) add('Critical process parameters', 'cpp', section('Critical process parameters', 'cpp', [95, '*', 160, 110, 120, 78], ['Stage', 'Step', 'Parameter', 'Result', 'Limit', 'Verdict'], cpps));
 
-  if (annexes.length) add('Reports attached', 'reports', section('Reports attached', 'reports', [42, '*', 80, 115, 190, 70], ['Annex', 'Report (opens the annex)', 'From', 'Read', 'Used by step', 'Result'], annexes.map((a, i) => [
-    small(`Annex ${i + 1}`, { bold: true }), linked(annexName(a), a.id), small(a.source), small(plant(a.asOf)), { stack: a.steps.length ? a.steps.map((s) => stepLink(s, byId.has(s) ? stepName(byId.get(s)!) : s)) : [small('—')] },
-    a.problem ? pill('Not available', C.red) : a.verdict ? pill(a.verdict === 'pass' ? 'Pass' : 'Fail', a.verdict === 'pass' ? C.pass : C.red) : small('—', { alignment: 'center' }),
+  /** The steps a report belongs to, by number, in order, each once and each a link. */
+  const stepNumbers = (ids: readonly string[]): Content => {
+    const seen = new Map<string, StepView>();
+    for (const id of ids) { const v = byId.get(id); if (v) { const n = `${v.key.stage + 1}.${v.key.step + 1}`; if (!seen.has(n)) seen.set(n, v); } }
+    const all = [...seen].sort(([, a], [, b]) => a.key.stage - b.key.stage || a.key.step - b.key.step);
+    return all.length ? { text: all.flatMap(([n, v], i) => [...(i ? [{ text: ', ', color: C.grey }] : []), { text: n, linkToDestination: stepAt(v.id), color: C.brand }]), fontSize: 7.5 } as unknown as Content : small('—');
+  };
+  if (annexes.length) add('Reports attached', 'reports', section('Reports attached', 'reports', [42, '*', 80, 115, 190, 70], ['Annex', 'Report (opens the annex)', 'From', 'Read', 'Used by steps', 'Result'], annexes.map((a, i) => [
+    small(`Annex ${i + 1}`, { bold: true }), linked(annexName(a), a.id), small(a.source), small(plant(a.asOf)), stepNumbers(a.steps),
+    a.problem ? chip('Not available', C.red) as TableCell : a.verdict ? chip(a.verdict === 'pass' ? 'Pass' : 'Fail', a.verdict === 'pass' ? C.pass : C.red) as TableCell : small('—', { alignment: 'center' }),
   ] as TableCell[])));
 
   // Packing: the packing materials, with the lots and quantities issued and their reconciliation.
@@ -245,7 +252,10 @@ export function batchRecordDoc(r: RecordInput, by: string, printedAt = new Date(
   // ---- Every stage and step: values, worked calculation lines with limits and pass/fail, who did and checked what and when.
   // A remark the Logbook or Qualification gives on a machine or room with every use is written out once, and named after that.
   const remarks = new Map<string, string>();
-  const shownValues = (block: Block, v: StepView) => valuesOf(block, v, unitOf(v), (remark) => {
+  // LEAD's remark about a media fill is for aseptic filling; a batch sterilised in its final container says so beside it.
+  const terminal = doc.stages.some((s) => s.steps.some((t) => t.block.id === 'terminal-sterilise'));
+  const shownValues = (block: Block, v: StepView) => valuesOf(block, v, unitOf(v), (said) => {
+    const remark = terminal && /no approved media fill/i.test(said) ? `${said} (not needed for this batch: it is sterilised in its final container)` : said;
     const first = remarks.get(remark);
     if (first === undefined) remarks.set(remark, `${v.key.stage + 1}.${v.key.step + 1}`);
     return first === undefined || first === `${v.key.stage + 1}.${v.key.step + 1}` ? remark : `remark as at step ${first}`;
@@ -256,11 +266,12 @@ export function batchRecordDoc(r: RecordInput, by: string, printedAt = new Date(
   const labelText = (label: string, cpp: boolean, extra: Extra = {}): Content => ({ text: [...runs(label), ...(cpp ? [{ text: ' ' }, CPP_RUN] : [])], fontSize: 7.5, ...extra }) as Content;
   // A note the same for several values of the step (one MMS weighing gives gross and tare) is written once, under them.
   const shared = (xs: readonly Shown[]) => [...new Set(xs.map((x) => x.note).filter((n, _i, a) => n && a.filter((m) => m === n).length > 1))];
-  const noteRef = (notes: readonly string[], n: string) => `see note ${notes.indexOf(n) + 1}`;
-  const noteLine = (x: Shown, notes: readonly string[]): Content[] => (!x.note ? [] : [grey(notes.includes(x.note) ? noteRef(notes, x.note) : x.note, x.hand ? { color: C.wait, bold: true } : {})]);
+  const noteRef = (notes: readonly string[], n: string) => `(${notes.indexOf(n) + 1})`;
+  const refRun = (x: Shown, notes: readonly string[]) => (x.note && notes.includes(x.note) ? [{ text: ` ${noteRef(notes, x.note)}`, fontSize: 6, bold: false, color: x.hand ? C.wait : C.grey }] : []);
+  const noteLine = (x: Shown, notes: readonly string[]): Content[] => (!x.note || notes.includes(x.note) ? [] : [grey(x.note, x.hand ? { color: C.wait, bold: true } : {})]);
   const valueCell = (x: Shown, notes: readonly string[], stockUnit?: string): Content => ({ stack: [
-    { text: [...runs(x.text), ...(x.changes.length ? [CHANGED] : [])], fontSize: 7.5, bold: true } as Content, ...changeLines(x, stockUnit), ...noteLine(x, notes)] });
-  const noteList = (notes: readonly string[], xs: readonly Shown[]): Content[] => notes.map((n, i) => grey(`Note ${i + 1}: ${n}`, { margin: [3, 2, 0, 0], ...(xs.some((x) => x.note === n && x.hand) ? { color: C.wait, bold: true } : {}) }));
+    { text: [...runs(x.text), ...refRun(x, notes), ...(x.changes.length ? [CHANGED] : [])], fontSize: 7.5, bold: true } as Content, ...changeLines(x, stockUnit), ...noteLine(x, notes)] });
+  const noteList = (notes: readonly string[], xs: readonly Shown[]): Content[] => notes.map((n, i) => grey(`(${i + 1}) ${n}`, { margin: [3, 2, 0, 0], ...(xs.some((x) => x.note === n && x.hand) ? { color: C.wait, bold: true } : {}) }));
 
   const eventLine = (v: StepView, e: StepEvent): Content => {
     // Demo installations only (server/demo.ts).
@@ -357,6 +368,13 @@ export function batchRecordDoc(r: RecordInput, by: string, printedAt = new Date(
       rows.push([{ colSpan: 3, stack: [two ? { table: { widths: ['*', 10, '*'], body: [[checkRows(checks.slice(0, half), 0), '', checkRows(checks.slice(half), half)]] }, layout: bare } as Content : checkRows(checks, 0), ...noteList(notes, xs)] } as TableCell, '', '']);
       rows.push([{ ...(calcTable(ws, more) as object), colSpan: 3 } as TableCell, '', '']);
       tall = 40 + Math.ceil(facts.length / 3) * 24 + (two ? half : checks.length) * 13 + rightLines(ws, 780) * 10 + stripLines * 10 + links.length * 10;
+    } else if (rest.length >= 6 && rest.every((x) => x.text.length <= 110 && !x.changes.length)) {
+      // Many short facts (a machine accepted, a label read): three across, the checks under them, so the card stays whole.
+      rows.push([{ colSpan: 3, stack: [factGrid(rest.map((x) => [labelText(x.label, x.cpp, { color: C.grey }), valueCell(x, notes, unitOf(v))]), 3, 88), ...noteList(notes, xs)] } as TableCell, '', '']);
+      rows.push([{ ...(calcTable(ws, more) as object), colSpan: 3 } as TableCell, '', '']);
+      const lines = (x: Shown) => Math.max(linesIn(x.cpp ? `${x.label} CPP` : x.label, 84, 7.5), linesIn(x.text, 160, 7.5) + (x.note && !notes.includes(x.note) ? linesIn(x.note, 160, 6.5) : 0));
+      let under = 0; for (let i = 0; i < rest.length; i += 3) under += Math.max(...rest.slice(i, i + 3).map(lines)) * 10 + 5;
+      tall = 30 + under + notes.reduce((n, x) => n + linesIn(x, 780, 6.5), 0) * 9 + rightLines(ws, 780) * 10 + stripLines * 10 + links.length * 10;
     } else {
       rows.push([rest.length ? { stack: [{ table: { widths: [128, '*'], body: rest.map((x) => [labelText(x.label, x.cpp, { color: C.grey }), valueCell(x, notes, unitOf(v))] as TableCell[]) }, layout: grid } as Content, ...noteList(notes, xs)] } as TableCell : grey(ended || v.state === 'not_applicable' ? 'Nothing recorded.' : 'Nothing recorded so far.') as TableCell,
         { ...(calcTable(ws, more) as object), colSpan: 2 } as TableCell, '']);
@@ -562,6 +580,12 @@ function certificateText(s: Source | undefined): string {
   return m ? `${m[1] ? `${m[1]}, ` : ''}${PROVIDER_NAME[(s as { from: keyof typeof PROVIDER_NAME }).from]} report ${m[2]}` : sourceText(s, (t) => t);
 }
 
+/** A code read back (a recipe) as it was typed: results recorded before 20 Dec 2026 hold it in small letters. */
+const asTyped = (w: Worked, v: StepView): Worked => {
+  const codes = Object.values(v.values).filter((x): x is string => typeof x === 'string' && /[A-Z]/.test(x)).map((x) => x.trim());
+  const of = (t: string) => codes.find((c) => c.toLowerCase() === t.trim().toLowerCase()) ?? t;
+  return { ...w, result: of(w.result), lines: w.lines.map(of) };
+};
 /** The worked calculation lines, with the limits and pass or fail; a count of the step's material in master data's name
  *  for it (nos for units), as its recorded values and the floor's worked lines. */
 /**

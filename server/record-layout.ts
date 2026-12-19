@@ -60,8 +60,8 @@ export function section(title: string, id: string, widths: (number | string)[], 
   return [{ table: { headerRows: 2, keepWithHeaderRows: 3, dontBreakRows: true, widths, body: [band, head.map((h) => th(h)), ...rows] }, layout: { ...lines, hLineWidth: (n: number) => (n < 2 ? 0 : lines.hLineWidth(n)) } } as unknown as Content];
 }
 /** Facts as label and value, `pairs` to a row. */
-export function factGrid(facts: readonly [string, Content | string][], pairs: number, labelWidth: number): Content {
-  const cells = facts.map(([l, v]) => [small(l, { color: C.grey }), typeof v === 'string' ? small(v, { bold: true }) : v]);
+export function factGrid(facts: readonly [Content | string, Content | string][], pairs: number, labelWidth: number): Content {
+  const cells = facts.map(([l, v]) => [typeof l === 'string' ? small(l, { color: C.grey }) : l, typeof v === 'string' ? small(v, { bold: true }) : v]);
   const body: unknown[][] = [];
   for (let i = 0; i < cells.length; i += pairs) {
     const row = cells.slice(i, i + pairs).flat() as unknown[];

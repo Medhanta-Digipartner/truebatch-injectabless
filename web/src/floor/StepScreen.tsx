@@ -37,7 +37,6 @@ const endOf = (r: Stored) => (r.ok ? (typeof r.toWeigh === 'string' ? `${r.toWei
  * `mdUnit`: master data's unit of the material, its name shown for the same unit (nos for units).
  */
 function settingsText(doc: BatchDetail['master']['doc'], block: Block, st: Step, row: StepRow, mdUnit: string | null): [string, string][] {
-  const texts = masterTexts(block, st.settings);
   return block.settings.flatMap((s): [string, string][] => {
     const v = st.settings[s.name];
     const m = v && typeof v === 'object' && 'formula' in v ? materialLines(doc).find((l) => l.key === v.formula) : undefined;
@@ -49,7 +48,7 @@ function settingsText(doc: BatchDetail['master']['doc'], block: Block, st: Step,
       return [[s.label, r?.ok ? `${endOf(r)} of ${what}` : `${what}: worked out with the lot's certificate values`]];
     }
     if (m) return [[s.label, what!]];
-    if (typeof v === 'string') return s.kind === 'text' ? texts.filter(([label]) => label === s.label) : v ? [[s.label, v]] : [];
+    if (typeof v === 'string') return s.kind === 'text' ? masterTexts({ settings: [s], fields: block.fields }, st.settings) : v ? [[s.label, v]] : [];
     if (!v || !('unit' in v)) return [];
     const text = (l: { low?: string; high?: string; unit: string }) => { const u = l.unit ? ` ${l.unit}` : ''; return l.low && l.high ? `${l.low} to ${l.high}${u}` : l.high ? `not more than ${l.high}${u}` : `at least ${l.low}${u}`; };
     // A11: a limit in another unit than the reading (kPa, reading in mbar) is shown in the reading's unit too.

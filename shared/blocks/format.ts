@@ -147,7 +147,9 @@ export function masterTexts(block: Pick<Block, 'settings' | 'fields'>, settings:
   return block.settings.flatMap((s): [string, string][] => {
     const v = settings[s.name];
     const hidden = s.kind !== 'text' || /^unit\d*$|Unit$/.test(s.name) || block.fields.some((f) => f.labelFrom === s.name);
-    return hidden || typeof v !== 'string' || !v.trim() ? [] : [[s.label, v.trim()]];
+    // A hint for the author of the master, in brackets after the label, is not for the reader.
+    const label = s.label.replace(/\s*\((shown in the record|membrane,[^)]*|its code[^)]*|e\.g\.[^)]*|moist heat:.*)\)$/, '').trim();
+    return hidden || typeof v !== 'string' || !v.trim() ? [] : [[label, v.trim()]];
   });
 }
 
