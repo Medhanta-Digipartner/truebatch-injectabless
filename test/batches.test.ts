@@ -308,16 +308,16 @@ describe('walking a stage', () => {
     expect(text).toMatch(/^TrueBatch Injectables · Batch record TI\d{6} · PRD-001 Examplol 100 mg film-coated tablets/);
     expect(text).toContain('Status | In production');
     expect(text).toContain('Changed values | marked CHANGED');
-    expect(text).toContain('Tare weight: 0.849 kg  CHANGED');
+    expect(text).toContain('Tare weight | 0.849 kg  CHANGED');
     expect(text).toMatch(/was ~0\.850 kg~ · reason: Tare misread · ASHA, \d+ \w+ 2026, \d\d:\d\d IST/);
     // A figure leads, its worked line follows (Tablets 17 Nov 2026 run, F30): one verdict, on its own line.
-    expect(text).toContain('Net weight: 10.151 kg\n11.000 kg − 0.849 kg = 10.151 kg');
+    expect(text).toContain('Net weight | 10.151 kg |  | —\n11.000 kg − 0.849 kg = 10.151 kg');
     // The label questions typed by hand by their labels, never their names.
-    expect(text).toContain('Balance: the calibration label is in date: yes');
+    expect(text).toContain('Balance: the calibration label is in date | yes');
     expect(text).not.toMatch(/\b(?:balance|lot|machine|room)\.[a-zA-Z]/);
-    expect(text).toContain('(limit ± 0.5 %)');
+    expect(text).toMatch(/Net against target \| -1\.0 % \| ± 0\.5 % \| FAIL: out of limits/);
     // Machines and rooms by code and name, without master data's version.
-    expect(text).toContain('Balance: BAL-01 · Balance 60 kg');
+    expect(text).toContain('Balance | BAL-01 · Balance 60 kg');
     expect(text).not.toMatch(/ \(v\d+\)/);
     expect(text).not.toContain('within limits\nPASS');
     expect(text).toContain('FAIL: out of limits');
@@ -385,7 +385,7 @@ describe('a value recorded out of limits changes only with a reason, and the fir
     const r = (await as('meera', 'GET', `/api/batches/${id}/review`)).json() as { corrections: unknown[] };
     expect(r.corrections).toEqual([expect.objectContaining({ step: '0.1.0.1', field: 'gross', reason: 'Gross read from the wrong balance display', personName: 'ASHA', outOfLimits: [expect.stringMatching(/OUT OF LIMITS/)] })]);
     const text = await recordText(id);
-    expect(text).toContain('Gross weight: 1.351 kg  CHANGED');
+    expect(text).toContain('Gross weight | 1.351 kg  CHANGED');
     expect(text).toMatch(/was ~1\.500 kg~ · OUT OF LIMITS then \(.*\), changed before signing · reason: Gross read from the wrong balance display · ASHA/);
   });
 
@@ -629,7 +629,7 @@ describe('QA terminates a batch that cannot be finished (owner, 16 Nov 2026)', (
     expect((await full()).batch.status).toBe('in production');
     // In production the record says what is still to come.
     const live = await recordText(id);
-    for (const t of ['not weighed yet · 2.1 Weigh a material: Examplol', '1.2 Mix for a time\nin progress |', '2.1 Weigh a material: Examplol\nnot started |']) expect(live).toContain(t);
+    for (const t of ['not weighed yet · 2.1 Weigh a material: Examplol', '1.2 Mix for a time |  | In progress', '2.1 Weigh a material: Examplol |  | Not started']) expect(live).toContain(t);
   });
 
   it('TI-21 terminate frees the uses: a signed rejection; equipment_use_v1 ends every open use then, batch_fact_v1 says REJECTED', async () => {
@@ -668,8 +668,8 @@ describe('QA terminates a batch that cannot be finished (owner, 16 Nov 2026)', (
     expect(text.match(/Terminated by MEERA at \d{1,2} \w{3} 20\d\d, \d\d:\d\d IST: The stirrer broke down; the binder cannot be made/g)).toHaveLength(2);
     expect(text).toContain('Rejected | MEERA');
     // Nothing it never did reads as still to come (owner, 16 Nov 2026).
-    for (const t of ['not weighed (terminated) · 2.1 Weigh a material: Examplol', '1.2 Mix for a time\nterminated, not finished |', '2.1 Weigh a material: Examplol\nterminated, not started |']) expect(text).toContain(t);
-    expect(text).not.toMatch(/\byet\b|\nnot started|\nin progress/);
+    for (const t of ['not weighed (terminated) · 2.1 Weigh a material: Examplol', '1.2 Mix for a time |  | Terminated, not finished', '2.1 Weigh a material: Examplol |  | Terminated, not started']) expect(text).toContain(t);
+    expect(text).not.toMatch(/\byet\b|\| Not started|\| In progress|so far/);
     const r = (await as('viewer', 'GET', `/api/batches/${id}/review`)).json() as { status: string; batchEvents: { kind: string; payload: object; personName: string }[] };
     expect(r).toMatchObject({ status: 'rejected', batchEvents: [{ kind: 'rejected', payload: { terminated: true }, personName: 'MEERA' }] });
   });
