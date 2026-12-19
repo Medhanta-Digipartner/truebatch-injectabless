@@ -138,6 +138,19 @@ export const blockSchema = z.object({
   title: z.string().regex(/\{material\}/).optional(),
 }).strict();
 
+/**
+ * The master's written settings of a step, as the person and the auditor read them: the recipe and its set points, the
+ * acid and the alkali, the sensor and its fault (client review, 20 Dec 2026). Not a unit's name, and not a text that
+ * already is a field's label.
+ */
+export function masterTexts(block: Pick<Block, 'settings' | 'fields'>, settings: Readonly<Record<string, unknown>>): [label: string, text: string][] {
+  return block.settings.flatMap((s): [string, string][] => {
+    const v = settings[s.name];
+    const hidden = s.kind !== 'text' || /^unit\d*$|Unit$/.test(s.name) || block.fields.some((f) => f.labelFrom === s.name);
+    return hidden || typeof v !== 'string' || !v.trim() ? [] : [[s.label, v.trim()]];
+  });
+}
+
 export type BlockField = z.infer<typeof fieldSchema>;
 /** A2: the block's fields with the labels the master step gives them (labelFrom). */
 export function labelled(fields: readonly BlockField[], settings: Readonly<Record<string, unknown>>): BlockField[] {

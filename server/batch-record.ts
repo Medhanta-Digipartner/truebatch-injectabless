@@ -3,7 +3,7 @@
 // is struck through and kept with the reason, the person and the time.
 import { findUnit } from '../shared/templates/index.js';
 import type { Content, TableCell, TDocumentDefinitions } from 'pdfmake/interfaces.js';
-import { findBlock, labelled, type Block } from '../shared/blocks/index.js';
+import { findBlock, labelled, masterTexts, type Block } from '../shared/blocks/index.js';
 import { refsIn } from '../shared/blocks/format.js';
 import { materialLines } from '../shared/master/schema.js';
 import { groupedNumbers, batchText, batchView, deviations, exceptions, exceptionText, NOTE_EVENTS, deviationNumber, deviationText, fieldLabel, handFields, lateItems, lineQuantity, notYetText, followedBy, cutShort, terminatedText, TERMINATED_STATE, openSteps, PROVIDER_NAME, deviationStatusWords, stepTitle, unitName, countWords, headline, limitOf, withoutVerdict, statusWords, CERTIFICATE, handWhy, isHand, perPackText, trainingOf, trainingText, trainingTyped, skillText, qcReportText, requestWords, roomLines, ROOM_CLEARANCE, outOfLimitsThen, type DeviationStatus, type EventKind, type Source, type Stored, type StepEvent, type StepView, type Value } from '../shared/engine/index.js';
@@ -318,6 +318,12 @@ export function batchRecordDoc(r: RecordInput, by: string, printedAt = new Date(
     ...(!workedOf.get(v.id)!.length && !v.inputChanged.length && stepOf(v).flow.kind === 'qa-hold' ? [small('QA hold')] : []),
   ];
   type Part = { content: Content; tall: number };
+  /** What the master wrote for the step (recipe, acid and alkali, sensor and fault): one line under its title. */
+  const setBy = (v: StepView, block: Block | undefined) => {
+    const texts = block ? masterTexts(block, stepOf(v).settings) : [];
+    return { texts, lines: linesIn(`Set by the master ${texts.map((t) => t.join(': ')).join(' · ')}`, FULL - 20, 7.5),
+      cell: { text: [{ text: 'Set by the master   ', bold: true, color: C.brand }, ...texts.flatMap(([l, t], i) => [{ text: runs(`${i ? '   ·   ' : ''}${l}: `), color: C.grey }, { text: runs(t), bold: true }])], fontSize: 7.5, fillColor: '#FFF7F0' } as unknown as TableCell };
+  };
   const stepCard = (v: StepView): Part => {
     const block = blockFor(v);
     const ws = workedOf.get(v.id)!;
@@ -356,6 +362,8 @@ export function batchRecordDoc(r: RecordInput, by: string, printedAt = new Date(
         { ...(calcTable(ws, more) as object), colSpan: 2 } as TableCell, '']);
       tall = height(leftLines(rest, notes, 330), rightLines(ws, 420) + links.length, stripLines);
     }
+    const set = setBy(v, block);
+    if (set.texts.length) { rows.unshift([{ ...(set.cell as object), colSpan: 3 } as TableCell, '', '']); tall += set.lines * 10 + 4; }
     // A step not begun is one line under its title.
     const begun = v.events.length || xs.length || checks.length;
     if (!begun) rows[rows.length - 1]![0] = grey(`${ended || v.state === 'not_applicable' ? 'Nothing recorded.' : 'Nothing recorded so far.'} No one has worked on this step.`, { italics: true }) as TableCell;
@@ -401,6 +409,8 @@ export function batchRecordDoc(r: RecordInput, by: string, printedAt = new Date(
       const row = (label: Content, cells: Content[], same?: boolean): TableCell[] => physical(label as TableCell,
         [...(same && part.length > 1 ? [{ c: cells[0] as TableCell, span: part.length }] : cells.map((c) => ({ c: c as TableCell, span: 1 }))), ...blank]);
       const rows: TableCell[][] = [];
+      const set = setBy(last, block);
+      if (at === 0 && set.texts.length) { rows.push([{ ...(set.cell as object), colSpan: widths.length } as TableCell, ...widths.slice(1).map(() => '')]); tall += set.lines * 10 + 4; }
       for (const name of rowNames(mine)) {
         const xs = mine.map((m) => m.find((x) => x.name === name));
         const first = xs.find((x) => x)!;

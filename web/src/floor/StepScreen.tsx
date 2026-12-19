@@ -11,6 +11,7 @@ import { FieldInput, type InProcessPicks, type QcPick } from './Fields.js';
 import { DemoSkip } from './DemoSkip.js';
 import { ReasonDialog } from './ReasonDialog.js';
 import { FillingPanel } from './FillingPanel.js';
+import { masterTexts } from '../../../shared/blocks/format.js';
 import { CERTIFICATE, fieldLabel, handEntered, LINK_OF } from '../../../shared/engine/links.js';
 import { answersField, inProcessFit, inProcessUnit, ipcCodes, labRequestId, sameUnit } from '../../../shared/engine/lims.js';
 import { outOfLimitsThen } from '../../../shared/engine/plain.js';
@@ -36,6 +37,7 @@ const endOf = (r: Stored) => (r.ok ? (typeof r.toWeigh === 'string' ? `${r.toWei
  * `mdUnit`: master data's unit of the material, its name shown for the same unit (nos for units).
  */
 function settingsText(doc: BatchDetail['master']['doc'], block: Block, st: Step, row: StepRow, mdUnit: string | null): [string, string][] {
+  const texts = masterTexts(block, st.settings);
   return block.settings.flatMap((s): [string, string][] => {
     const v = st.settings[s.name];
     const m = v && typeof v === 'object' && 'formula' in v ? materialLines(doc).find((l) => l.key === v.formula) : undefined;
@@ -47,7 +49,7 @@ function settingsText(doc: BatchDetail['master']['doc'], block: Block, st: Step,
       return [[s.label, r?.ok ? `${endOf(r)} of ${what}` : `${what}: worked out with the lot's certificate values`]];
     }
     if (m) return [[s.label, what!]];
-    if (typeof v === 'string') return v && s.kind !== 'text' ? [[s.label, v]] : [];
+    if (typeof v === 'string') return s.kind === 'text' ? texts.filter(([label]) => label === s.label) : v ? [[s.label, v]] : [];
     if (!v || !('unit' in v)) return [];
     const text = (l: { low?: string; high?: string; unit: string }) => { const u = l.unit ? ` ${l.unit}` : ''; return l.low && l.high ? `${l.low} to ${l.high}${u}` : l.high ? `not more than ${l.high}${u}` : `at least ${l.low}${u}`; };
     // A11: a limit in another unit than the reading (kPa, reading in mbar) is shown in the reading's unit too.
@@ -267,6 +269,16 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
     if (n?.actions.includes('start')) { await post('start', {}, n.id); go(stepLink(d.batch.id, n.id)); }
   };
 
+  // What LEAD or MMS answered for a pick: facts nobody typed, one block with its source said once (TI260022, 20 Dec 2026).
+  const isFact = (f: BlockField) => { const src = row.source[f.name]; const e = by[f.name];
+    return !!f.pulled && row.values[f.name] !== undefined && !!src && src.from !== 'hand' && src.from !== 'lims' && e?.kind !== 'corrected'; };
+  const facts = fields.filter(isFact);
+  const factsView = (
+    <div key="facts" className="fl-field fl-facts">
+      <div className="lbl"><span>{[...new Set(facts.map((f) => sourceWords(row.source[f.name])))].join(' · ')}</span></div>
+      <dl>{facts.map((f) => <div key={f.name}><dt>{f.label}</dt><dd>{valueText(row.values[f.name], mdUnit)}</dd></div>)}</dl>
+    </div>
+  );
   const fieldView = (f: BlockField) => {
     const v = row.values[f.name];
     // Line clearance: the previous product and batch of the room or line, pulled from the batches that used it.
@@ -379,7 +391,7 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
               {mms && <MmsWeighings r={mms} unit={shownUnit(block.fields.find((f) => f.name === 'gross') ?? block.fields[0]!)} can={can('record')} busy={busy}
                 refused={takeRefused} onAgain={() => { setTakeRefused(null); setReadMms((n) => n + 1); }}
                 onTake={() => void run(async () => { setTakeRefused(null); try { await recordValues({ dispense: 'mms' }); } catch (e) { setTakeRefused(plainError(e)); } })} />}
-              {fields.map(fieldView)}
+              {fields.map((f) => (facts.length > 1 && isFact(f) ? (f === facts[0] ? factsView : null) : fieldView(f)))}
             </section>
           )}
         </div>

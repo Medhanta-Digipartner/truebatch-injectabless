@@ -37,7 +37,7 @@ import { serialSample } from './serial-sample.js';
 import { visionChallenge } from './vision-challenge.js';
 
 export type { Block, BlockField, BlockSetting } from './format.js';
-export { labelled } from './format.js';
+export { labelled, masterTexts } from './format.js';
 // The eleven blocks the injectables library reuses from TrueBatch Tablets, then the sterile blocks of library v1:
 // section 4.2 (dispensing, compounding, filtration, components, filling, sterilisation, inspection) and 4.3-4.8.
 export const BLOCKS: readonly Block[] = [
