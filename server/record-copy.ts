@@ -42,7 +42,7 @@ export async function recordPdf(app: FastifyInstance, sql: Sql, l: LoadedBatch, 
 }
 
 /**
- * Keeps the record of released batches that have no copy yet, and once more a quarter of an hour after the release (the
+ * Keeps the record of released batches that have no copy yet, and once more a half an hour after the release (the
  * Historian reports the last machine readings ten minutes after the machine is free). A report another product could not
  * give is asked for again for an hour. One batch at a time (`limit`), the newest first. Returns the batches copied.
  */
@@ -51,7 +51,7 @@ export async function copyRecords(app: FastifyInstance, sql: Sql, limit = 1): Pr
     select b.id::int, r.at > now() - interval '1 hour' as fresh from batches b
     join batch_events r on r.batch_id = b.id and r.kind = 'released'
     left join lateral (select max(c.made_at) as at from record_copies c where c.batch_id = b.id) c on true
-    where c.at is null or (c.at < r.at + interval '15 minutes' and now() >= r.at + interval '15 minutes')
+    where c.at is null or (c.at < r.at + interval '30 minutes' and now() >= r.at + interval '30 minutes')
     order by c.at is not null, r.at desc limit ${limit}`;
   const done: string[] = [];
   for (const { id, fresh } of due) {

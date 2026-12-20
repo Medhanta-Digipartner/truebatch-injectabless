@@ -249,6 +249,9 @@ async function machines(app: FastifyInstance, l: LoadedBatch, steps: readonly Li
   });
 }
 
+/** DIVE keeps 200 characters of a title: a cut one ends at its last whole word. */
+const wholeWords = (t: string) => (t.length < 200 ? t : `${t.replace(/[\s,;:.]+\S*$/, '')} …`);
+
 /**
  * Every deviation of the batch, from DIVE, with its CAPAs from ASSURE and DIVE (client review, 20 Dec 2026): what happened,
  * the investigation, the decision on the batch and who signed. The deviations are those the batch's notes name or were
@@ -277,14 +280,14 @@ async function deviations(app: FastifyInstance, l: LoadedBatch, asOf: string): P
     const actions = (xs: { action?: string | null; owner?: string | null; due?: string | null }[] | null | undefined) =>
       (xs ?? []).filter((x) => x.action && x.action.trim().toLowerCase() !== 'none').map((x) => `${x.action}${[x.owner, x.due && `due ${day(x.due)}`].filter(Boolean).length ? ` (${[x.owner, x.due && `due ${day(x.due)}`].filter(Boolean).join(', ')})` : ''}`).join('\n') || '—';
     const qms = q.state === 'ok' ? q.value.filter((c) => c.deviation_number === n) : [];
-    const capas: AnnexRow[] = [...qms.map((c) => ({ cells: [c.capa_number, PROVIDER_NAME.qms, c.title ?? '—', actions(c.corrective_actions), actions(c.preventive_actions), dash(c.owner_name), day(c.due_date), c.closed_at ? `Closed, ${at(c.closed_at)}` : c.status_text ?? words(c.status),
+    const capas: AnnexRow[] = [...qms.map((c) => ({ cells: [c.capa_number, PROVIDER_NAME.qms, c.title ?? '—', actions(c.corrective_actions), actions(c.preventive_actions), dash(c.plan_owner_name ?? c.owner_name), day(c.due_date), c.closed_at ? `Closed, ${at(c.closed_at)}` : c.status_text ?? words(c.status),
       c.effective === true ? 'Effective' : c.effective === false ? 'Not effective' : c.effectiveness_result ?? 'Not checked yet'] })),
     // A CAPA DIVE sent to ASSURE is shown once, as ASSURE has it.
     ...r.value.capas.filter((c) => (c as { deviation_number?: string }).deviation_number === n && !qms.some((x) => x.dev_capa_number === c.number)).map((c) => ({ cells: [c.number, source, c.description ?? '—', '—', '—', '—', day(c.due_date), c.closed_at ? `Closed, ${at(c.closed_at)}` : words(c.status), c.effectiveness_result ?? '—'] }))];
     const signed = ([['Raised', d.raised_by, d.raised_at], ['Classified', d.classified_by, d.classified_at], ['Investigation signed', d.investigation_signed_by, d.investigation_signed_at], ['Approved', d.approved_by, d.approved_at], ['Closed', d.closed_by, d.closed_at]] as const)
       .filter(([, who]) => who).map(([k, who, t]) => ({ cells: [k, who!, at(t)] }));
     const open = !DEVIATION_DONE.includes(d.status);
-    return [{ ...base(n), ...(open ? { verdict: 'fail' as const } : {}), facts: [['Deviation', d.title ?? n], ['Status', `${open ? 'OPEN: ' : ''}${deviationStatusWords(d.status)}`], ['Class', d.classification ? words(d.classification) : '—'], ['Happened on', at(d.event_at ?? d.opened_at)],
+    return [{ ...base(n), ...(open ? { verdict: 'fail' as const } : {}), facts: [['Deviation', wholeWords(d.title ?? n)], ['Status', `${open ? 'OPEN: ' : ''}${deviationStatusWords(d.status)}`], ['Class', d.classification ? words(d.classification) : '—'], ['Happened on', at(d.event_at ?? d.opened_at)],
       ...(d.equipment_code ? [['Machine or room', [d.equipment_code, d.equipment_name].filter(Boolean).join(' ')] as [string, string]] : []), ['Investigated by', dash(d.investigator)]],
     tables: [{ title: 'Investigation and decision', head: ['Point', 'What DIVE has'], widths: [150, '*'], empty: 'Not investigated yet.', rows: text([['First impact assessment', d.initial_impact], ['Impact assessment', d.impact_assessment], ['Why it happened', d.five_whys?.replaceAll(' / ', '\n')],
       ['Root cause', [d.root_cause, d.root_cause_category && `Category: ${d.root_cause_category}.`].filter(Boolean).join(' ')], ['Conclusion', d.conclusion], ['Other batches affected', others], ['Final impact on the batch', d.final_impact], ['Decision on the batch', d.batch_disposition], ['Closure summary', d.closure_summary]]) },

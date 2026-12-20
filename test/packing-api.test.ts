@@ -614,20 +614,21 @@ describe('client review, 20 Dec 2026: the complete packing record', () => {
       create table ${TB}.capa_v1 (number text, status text, description text, due_date date, deviation_number text, closed_at timestamptz);
       grant select on ${TB}.deviation_detail_v1, ${TB}.capa_v1 to ${PACKING_APP_ROLE};
       insert into ${TB}.deviation_v1 (number, status, batch, batch_norm, title) values ('DEV-2026-0090', 'closed', '${no}', '${no.toLowerCase()}', 'Label roll changed late');
-      insert into ${TB}.deviation_detail_v1 values ('DEV-2026-0090', 'closed', 'Label roll changed late', 'minor', '2026-11-10 05:00+00', 'OP ONE', '2026-11-10 06:00+00', 'QA ONE', 'No low-roll alarm', 'machine', 'Why 1 / Why 2', 'Batch released', 'QA ONE', '2026-11-12 06:00+00');
+      insert into ${TB}.deviation_detail_v1 values ('DEV-2026-0090', 'closed', '${'Label roll changed late '.repeat(8)}cleaned a', 'minor', '2026-11-10 05:00+00', 'OP ONE', '2026-11-10 06:00+00', 'QA ONE', 'No low-roll alarm', 'machine', 'Why 1 / Why 2', 'Batch released', 'QA ONE', '2026-11-12 06:00+00');
       insert into ${TB}.capa_v1 values ('CAPA-1', 'closed', 'Fit a low-roll alarm', '2026-11-20', 'DEV-2026-0090', '2026-11-18 06:00+00'), ('CAPA-2', 'open', 'Sent to ASSURE', null, 'DEV-2026-0090', null);`);
     const qms = t.app.links.qms;
-    Object.assign(t.app.links, { qms: { ...qms, capas: async () => ({ state: 'ok', value: [{ capa_number: 'QCAPA-1', deviation_number: 'DEV-2026-0090', dev_capa_number: 'CAPA-2', title: 'Low-roll alarm on every line', status: 'in_progress', status_text: 'Being implemented', effective: null,
+    Object.assign(t.app.links, { qms: { ...qms, capas: async () => ({ state: 'ok', value: [{ capa_number: 'QCAPA-1', deviation_number: 'DEV-2026-0090', dev_capa_number: 'CAPA-2', title: 'Low-roll alarm on every line', status: 'in_progress', status_text: 'Being implemented', effective: null, owner_name: 'QA ONE', plan_owner_name: 'ENG ONE',
       corrective_actions: [{ action: 'none' }], preventive_actions: [{ action: 'Fit the alarm', owner: 'ENG ONE', due: '2026-12-20' }] }] }) } });
     try {
       const a = (await batchAnnexes(t.app, (await loadBatch(t.sql, id))!)).find((x) => x.kind === 'deviation')!;
       expect(a).toMatchObject({ reference: 'DEV-2026-0090', source: 'DIVE' });
+      expect(a.facts![0]![1]).toBe(`${'Label roll changed late '.repeat(8)}cleaned …`);   // cut by DIVE at 200 characters: whole words only
       expect(a.verdict).toBeUndefined();
       const [investigation, capa, signed] = a.tables.map((x) => x.rows.map((r) => r.cells));
       expect(investigation).toEqual([['Why it happened', 'Why 1\nWhy 2'], ['Root cause', 'No low-roll alarm Category: machine.'], ['Decision on the batch', 'Batch released']]);
       // CAPA-2 went to ASSURE: it is shown once, as ASSURE has it.
       expect(capa!.map((c) => c.slice(0, 2))).toEqual([['QCAPA-1', 'ASSURE'], ['CAPA-1', 'DIVE']]);
-      expect(capa![0]).toEqual(['QCAPA-1', 'ASSURE', 'Low-roll alarm on every line', '—', 'Fit the alarm (ENG ONE, due 20 Dec 2026)', '—', '—', 'Being implemented', 'Not checked yet']);
+      expect(capa![0]).toEqual(['QCAPA-1', 'ASSURE', 'Low-roll alarm on every line', '—', 'Fit the alarm (ENG ONE, due 20 Dec 2026)', 'ENG ONE', '—', 'Being implemented', 'Not checked yet']);
       expect(signed!.map((c) => c.slice(0, 2))).toEqual([['Raised', 'OP ONE'], ['Closed', 'QA ONE']]);
       const p = await as('qa1', 'GET', `/api/batches/${id}/reports/${a.id}/pdf`);
       expect([p.statusCode, p.headers['content-type']]).toEqual([200, 'application/pdf']);

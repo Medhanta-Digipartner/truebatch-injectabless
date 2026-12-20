@@ -59,7 +59,7 @@ export interface DeviationDetail { number: string; status: string; title?: Text;
   batch_disposition?: Text; no_capa_reason?: Text; closure_summary?: Text; investigation_signed_by?: Text; investigation_signed_at?: Text; approved_by?: Text; approved_at?: Text; closed_by?: Text; closed_at?: Text; equipment_code?: Text; equipment_name?: Text }
 export interface DiveCapa { number: string; status: string; description?: Text; due_date?: Text; closed_at?: Text; closed_by?: Text; effectiveness_result?: Text }
 interface CapaAction { action?: Text; owner?: Text; due?: Text }
-export interface QmsCapa { capa_number: string; deviation_number: string; title?: Text; status_text?: Text; status: string; owner_name?: Text; due_date?: Text; closed_at?: Text; root_cause?: Text; corrective_actions?: CapaAction[] | null; preventive_actions?: CapaAction[] | null;
+export interface QmsCapa { capa_number: string; deviation_number: string; title?: Text; status_text?: Text; status: string; owner_name?: Text; plan_owner_name?: Text; due_date?: Text; closed_at?: Text; root_cause?: Text; corrective_actions?: CapaAction[] | null; preventive_actions?: CapaAction[] | null;
   effectiveness_criteria?: Text; effectiveness_result?: Text; effective?: boolean | null; dev_capa_number?: Text }
 export interface DeviationRead { number: string; status: string; title: string | null; closedAt: string | null }
 type DevRow = { number: string; status: string; title: string | null; closed_at: string | null };
