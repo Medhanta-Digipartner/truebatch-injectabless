@@ -18,7 +18,7 @@ import { handPlace, readScan } from '../scan.js';
 import { annexDoc, batchAnnexes } from '../annexes.js';
 import { batchLabelsDoc } from '../labels.js';
 import { findBlock, labelled } from '../../shared/blocks/index.js';
-import { PACKING_LINE } from '../../shared/blocks/format.js';
+import { LINE_OR_MACHINE, PACKING_LINE } from '../../shared/blocks/format.js';
 import { blocking, masterChecks } from '../../shared/master/checks.js';
 import type { MasterDoc } from '../../shared/master/schema.js';
 import { Dec } from '../../shared/templates/index.js';
@@ -216,13 +216,18 @@ const stepHash = (batchId: number, v: StepView) => contentHash('batch_step', bat
  * line it was issued to (the issue step's line). A later step that names a packing line (line clearance before and
  * after packing) takes only that line.
  */
-function issuedLineRefusal(doc: MasterDoc, events: readonly StepEvent[], key: StepKey, f: { kind: string; label: string; types?: readonly string[] }, item: { itemId: string; code: string }): string | null {
-  if (!doc.pack || (key.stage === 0 && key.step === 0) || f.kind !== 'machine' || f.types?.join() !== PACKING_LINE.join()) return null;
+function issuedLineRefusal(doc: MasterDoc, events: readonly StepEvent[], key: StepKey, f: { kind: string; label: string; types?: readonly string[] }, item: { itemId: string; code: string; type?: string | null }): string | null {
+  const lineField = (x: { types?: readonly string[] }) => x.types?.join() === PACKING_LINE.join();
+  // 20 Dec 2026: a stage of its own for the next machine of the line (the cartoner): another machine is taken where any
+  // machine is asked for, never another one of the line's own type (a second labeller).
+  const anyMachine = !f.types || f.types.join() === LINE_OR_MACHINE.join();
+  if (!doc.pack || (key.stage === 0 && key.step === 0) || f.kind !== 'machine' || !(lineField(f) || anyMachine)) return null;
   const issue = findBlock(doc.stages[0]!.steps[0]!.block);
-  const field = issue?.fields.find((x) => x.kind === 'machine' && x.types?.join() === PACKING_LINE.join())?.name;
+  const field = issue?.fields.find((x) => x.kind === 'machine' && lineField(x))?.name;
   if (!field) return null;
-  const line = currentValues(events.filter((e) => e.stage === 0 && e.sub === 1 && e.step === 0 && e.round === 1)).values[field] as { itemId?: string; code?: string } | undefined;
+  const line = currentValues(events.filter((e) => e.stage === 0 && e.sub === 1 && e.step === 0 && e.round === 1)).values[field] as { itemId?: string; code?: string; type?: string } | undefined;
   if (!line?.itemId || line.itemId === item.itemId) return null;
+  if (!lineField(f) && line.type && item.type && line.type.toLowerCase() !== item.type.toLowerCase()) return null;
   return `${f.label}: this batch was issued to line ${line.code}, not ${item.code}. Clear and record line ${line.code}.`;
 }
 
@@ -297,7 +302,7 @@ async function readValues(app: FastifyInstance, tx: Tx, doc: MasterDoc, key: Ste
         const m = await pullMediaFill(app, block, item, rooms, now, PLANT_TZ);
         pulled = { ...pulled, values: { ...pulled.values, ...m.values }, sources: { ...pulled.sources, ...m.sources }, problems: [...pulled.problems, ...m.problems] };
       }
-      if (f.kind === 'room' && typeof step.settings.ahu === 'string' && step.settings.ahu.trim()) {
+      if ((f.kind === 'room' || block.packing) && typeof step.settings.ahu === 'string' && step.settings.ahu.trim()) {
         const air = await pullAir(app, block, step.settings.ahu, now);
         pulled = { ...pulled, values: { ...pulled.values, ...air.values }, sources: { ...pulled.sources, ...air.sources } };
       }

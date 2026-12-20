@@ -1,3 +1,4 @@
+import { PACK_AFTER_CHECKS, PACK_LINE_CHECKS } from '../shared/blocks/pack-control.js';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { connect } from '../server/db.js';
 import { PACKING_APP_ROLE } from '../packing/migrate.js';
@@ -178,7 +179,7 @@ test('TI-P2 packing journey: packing master from the skeleton (labelling, carton
   const line = { line: 'ln-1', ...labels };
   await run('0.1.1.1', { ...lot('LABEL-1'), issued: '10500', matches: 'yes' });
   await run('0.1.2.1', { ...lot('CTN-1'), issued: '1000', matches: 'yes' });
-  await run('1.1.0.1', { ...line, ...yes('noPrevious', 'coderCleared', 'rejectsEmpty', 'clean'), cleanedOn: '2026-11-15 07:00', cleanedBy: 'CLEANER ONE' });
+  await run('1.1.0.1', { ...line, ...yes(...PACK_LINE_CHECKS), cleanedOn: '2026-11-15 07:00', cleanedBy: 'CLEANER ONE' });
   await run('1.1.1.1', yes('components', 'changeParts', 'coderSet', 'specimens'));
   await run('1.1.2.1', { printedBatch: 'TI260001', printedMfg: '11/2026', printedExpiry: '10/2028', printedMrp: 'Rs. 125.00', ...yes('legible', 'packingDone') });
   await run('1.1.3.1', yes('appearance', 'complete', 'samplesKept', 'packingDone'));
@@ -187,7 +188,7 @@ test('TI-P2 packing journey: packing master from the skeleton (labelling, carton
   await run('2.1.1.1', { used: '9840', destroyed: '160', returned: '500' });
   await run('2.1.2.1', { used: '984', destroyed: '6', returned: '10' });
   await run('2.1.3.1', { what: 'Vial labels 160, cartons 6', method: 'shredded', destroyed: 'yes' });
-  await run('2.1.4.1', { ...line, ...yes('noLeftover', 'coderCleared', 'leftoversDone') });
+  await run('2.1.4.1', { ...line, ...yes(...PACK_AFTER_CHECKS) });
   await op.ctx.close();
   await chk.ctx.close();
   const sup = await person(browser, 'psup');

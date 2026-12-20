@@ -13,6 +13,7 @@ import { call, freshApp, handLabels, login, proofFor, seedUser, TEST_DATABASE_UR
 import { packing } from './packing-fixture.js';
 import { openSteps, returnsOf, usesOfLot } from '../shared/engine/index.js';
 import { findBlock } from '../shared/blocks/index.js';
+import { PACK_AFTER_CHECKS, PACK_LINE_CHECKS } from '../shared/blocks/pack-control.js';
 
 // TrueBatch Injectables Packing through its own server: its own permission codes, a packing batch issued from the filled
 // units of a RELEASED batch read from TrueBatch Injectables' batch_fact_v1 (a fake provider schema, read with packing's restricted login),
@@ -267,7 +268,7 @@ describe('a packing batch from the filled units of a released batch', () => {
     expect((await as('op1', 'POST', `/api/batches/${id}/steps/1.1.0.1/start`)).statusCode).toBe(200);
     const other = await as('op1', 'POST', `/api/batches/${id}/steps/1.1.0.1/record`, { values: { line: 'ln-2', ...handLabels('line', 'machine') } });
     expect(other.json()).toMatchObject({ problems: expect.arrayContaining([expect.stringContaining('this batch was issued to line LL-01, not LL-02. Clear and record line LL-01.')]) });
-    await step('1.1.0.1', { ...line, ...yes('noPrevious', 'coderCleared', 'rejectsEmpty', 'clean'), cleanedOn: '2026-11-15 07:00', cleanedBy: 'CLEANER ONE' });
+    await step('1.1.0.1', { ...line, ...yes(...PACK_LINE_CHECKS), cleanedOn: '2026-11-15 07:00', cleanedBy: 'CLEANER ONE' });
     // A9 (fix round 21 Nov 2026): the line is several machines: the cartoner is recorded at line set-up.
     await step('1.1.1.1', { machine2: 'ct-1', ...handLabels('machine2', 'machine'), ...yes('components', 'changeParts', 'coderSet', 'specimens') });
     const coding = await step('1.1.2.1', { printedBatch: 'TI260001', printedMfg: 'NOV.2026', printedExpiry: 'OCT.2028', printedMrp: 'Rs. 125.00', ...yes('legible', 'packingDone') });
@@ -303,7 +304,7 @@ describe('a packing batch from the filled units of a released batch', () => {
     await step('2.1.3.1', { used: '984', destroyed: '6', returned: '10' });
     await step('2.1.4.1', { used: '984', destroyed: '0', returned: '16' });
     await step('2.1.5.1', { what: 'Vial labels 160, cartons 6', method: 'shredded', destroyed: 'yes' });
-    await step('2.1.6.1', { ...line, ...yes('noLeftover', 'coderCleared', 'leftoversDone') });
+    await step('2.1.6.1', { ...line, ...yes(...PACK_AFTER_CHECKS) });
 
     let b = await get(id, 'sup1');
     expect(b.batch.status).toBe('manufacturing complete');

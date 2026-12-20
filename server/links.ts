@@ -289,12 +289,15 @@ export const mmsClient = (l: Link) => ({
 // goodQuantity (owner, 17 Nov 2026: pull, don't type): its good_quantity, the good units of its last reconciliation of
 // units (db/migrations/0017_batch_fact_yield.sql), what the packing batch is issued; read through to_jsonb, so a view
 // from before the column was appended reads as null (the units are then typed).
-export interface BulkRead { batchNo: string; productCode: string | null; status: string; released: boolean; mfgDate: string | null; dataAsOf: string | null; goodQuantity: string | null }
-type BulkRow = { batch_number: string; product_code: string | null; status: string; released: boolean; mfg_date: string | null; data_as_of: string | null; good_quantity: string | null };
+export interface BulkRead { batchNo: string; productCode: string | null; status: string; released: boolean; mfgDate: string | null; dataAsOf: string | null; goodQuantity: string | null;
+  // What the packing record attaches of the filled units' batch (20 Dec 2026); null from a view without them.
+  productName?: string | null; goodUnit?: string | null; releasedAt?: string | null; releasedBy?: string | null; completedAt?: string | null; masterVersion?: string | null; yieldPercent?: string | null }
+type BulkRow = { batch_number: string; product_code: string | null; status: string; released: boolean; mfg_date: string | null; data_as_of: string | null; good_quantity: string | null;
+  product_name: string | null; good_unit: string | null; released_at: string | null; released_by: string | null; completed_at: string | null; master_version: string | null; yield_percent: string | null };
 const bulkOf = (r: BulkRow): BulkRead => ({ batchNo: r.batch_number, productCode: r.product_code, status: r.status, released: r.released, mfgDate: r.mfg_date, dataAsOf: r.data_as_of,
-  goodQuantity: r.good_quantity });
+  goodQuantity: r.good_quantity, productName: r.product_name, goodUnit: r.good_unit, releasedAt: r.released_at, releasedBy: r.released_by, completedAt: r.completed_at, masterVersion: r.master_version, yieldPercent: r.yield_percent });
 const BULK_COLS = `batch_number, product_code, status, released, manufactured_on::text as mfg_date, data_as_of::text,
-  nullif(to_jsonb(f) ->> 'good_quantity', '') as good_quantity`;
+  nullif(to_jsonb(f) ->> 'good_quantity', '') as good_quantity, ${['product_name', 'good_unit', 'released_at', 'released_by', 'completed_at', 'master_version', 'yield_percent'].map((c) => `to_jsonb(f) ->> '${c}' as ${c}`).join(', ')}`;
 export const injectablesClient = (l: Link) => ({
   batch: (batchNo: string) => l.read(async (q, v) => {
     const [r] = await q<BulkRow[]>`select ${q.unsafe(BULK_COLS)} from ${v('batch_fact_v1')} f where batch_number = ${batchNo} limit 1`;

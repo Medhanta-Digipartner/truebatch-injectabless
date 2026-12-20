@@ -41,6 +41,32 @@ export async function readScan(app: FastifyInstance, doc: MasterDoc, key: StepKe
     return keep({ foundBatch: `${batchNo} · ${doc.header.productCode} ${doc.header.productName}` }, { from: 'scan', asOf: null, shown: 'read from the label code' });
   }
 
+  // Packing: the filled units on the trays are of the batch this record was issued for.
+  if (f.scan === 'bulk') {
+    const c = codes.readBatch(text);
+    if ('error' in c) return refused(c.error);
+    const bulk = steps.find((s) => keyId(s.key) === '0.1.0.1')?.values.bulk;
+    if (typeof bulk !== 'string') return refused('The batch of filled units is not recorded in this packing record.');
+    if (!codes.same(c.batchNo, bulk)) return refused(`WRONG FILLED UNITS: the trays are of batch ${c.batchNo}, this record packs batch ${bulk}. Take them away from this line.`);
+    if (doc.pack && !codes.same(c.product, doc.pack.bulkCode)) return refused(`WRONG PRODUCT: the label names ${c.product}, this record packs ${doc.pack.bulkCode} ${doc.pack.bulkName}.`);
+    return keep({ foundBulk: `${bulk} · ${c.product}${doc.pack ? ` ${doc.pack.bulkName}` : ''}` }, { from: 'scan', asOf: null, shown: 'read from the label code' });
+  }
+
+  // Packing: the lot issued to this batch for the step's material, by its issue label.
+  if (f.scan === 'issued') {
+    const want = lineOf(doc, step);
+    if (!want) return refused('This step names no material.');
+    const c = codes.readIssue(text);
+    if ('error' in c) return refused(c.error);
+    if (!codes.same(c.batchNo, batchNo)) return refused(`WRONG BATCH: the material was issued to batch ${c.batchNo}, not ${batchNo}. Take it away from this line.`);
+    if (!codes.same(c.material, want.code)) return refused(`WRONG MATERIAL: the label names ${c.material}, not ${want.code} ${want.name}.`);
+    const given = steps.filter((s) => { const st = doc.stages[s.key.stage]?.steps[s.key.step]; return st?.block.id === 'pack-material-issue' && lineOf(doc, st)?.key === want.key && typeof s.values.lot === 'string'; });
+    const mine = given.find((s) => codes.same(s.values.lot as string, c.lot));
+    if (!mine) return refused(`WRONG LOT: lot ${c.lot} of ${want.name} was not issued to this batch${given.length ? ` (issued: lot ${given.map((s) => s.values.lot as string).join(', ')})` : ''}.`);
+    const q = mine.values.issued;
+    return keep({ foundMaterial: `${want.code} · ${want.name}`, foundLot: c.lot, foundIssued: q && typeof q === 'object' && 'value' in q ? `${String(q.value)} ${String(q.unit)}` : undefined }, { from: 'scan', asOf: null, shown: 'label code read, found in this record\'s issue' });
+  }
+
   if (f.scan === 'room') {
     const code = codes.readRoom(text);
     const room = (await app.master.rooms()).find((r) => codes.same(r.code, code));

@@ -35,8 +35,9 @@ export const fieldSchema = z.object({
   // A critical process parameter (owner, 19 Dec 2026): marked so on screen and in the batch record, and listed there.
   cpp: z.boolean().optional(),
   // text: read from a label's code with a scanner (or typed from under the code): never kept as typed only, the server
-  // reads what the code says and refuses another batch, product, material, lot or area (server/scan.ts).
-  scan: z.enum(['material', 'batch', 'room']).optional(),
+  // reads what the code says and refuses another batch, product, material, lot or area (server/scan.ts). Packing: 'bulk'
+  // the batch label on the filled units, 'issued' the issue label of a packing material.
+  scan: z.enum(['material', 'batch', 'room', 'bulk', 'issued']).optional(),
   // Comes only from a link while it answers (the cleaning facts of a machine or room): never asked for then.
   pulled: z.boolean().optional(),
   // text: a calendar date, picked from a date picker and kept as YYYY-MM-DD; shown as "31 Oct 2029".
@@ -76,6 +77,8 @@ export const fieldSchema = z.object({
 }).strict();
 // A packing line: master data's labelling machines, cartoners, tray and blister packers, and packing lines.
 export const PACKING_LINE = ['label', 'carton', 'tray', 'blister', 'packing line'];
+// Any machine of a packing line (the cartoner after the labeller): each is cleared before its own stage.
+export const LINE_OR_MACHINE = [...PACKING_LINE, 'check weigh', 'case packer', 'bundling', 'capper', 'coder'];
 
 export const SETTING_KINDS = ['quantity', 'limit', 'number', 'text', 'material'] as const;
 export const settingSchema = z.object({

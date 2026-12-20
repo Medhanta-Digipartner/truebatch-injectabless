@@ -28,6 +28,7 @@ import { lineSetup } from './line-setup.js';
 import { onlineInspection } from './online-inspection.js';
 import { packClearance } from './pack-clearance.js';
 import { packClearanceAfter } from './pack-clearance-after.js';
+import { cartoningRun, labellingRun, packBatchAtLine, packClearance2, packClearanceAfter2, packMachineAcceptance, packMaterialAtLine } from './pack-control.js';
 import { packMaterialIssue } from './pack-material-issue.js';
 import { packMaterialReturn } from './pack-material-return.js';
 import { printedReconciliation } from './printed-reconciliation.js';
@@ -54,9 +55,11 @@ export const BLOCKS: readonly Block[] = [
   // TrueBatch Injectables Packing, in the order of a packing record (forming and leak test: a blister pack only).
   bulkIssue, packMaterialIssue, packClearance, lineSetup, visionChallenge, serialReceived, codingCheck, formingCheck, leakTest, onlineInspection,
   cartonCheck, serialSample, finishedGoods, printedReconciliation, packMaterialReturn, serialReconciliation, destruction, packClearanceAfter,
+  // Client review, 20 Dec 2026: the controls of an auditable packing record.
+  packClearance2, packMachineAcceptance, packBatchAtLine, packMaterialAtLine, labellingRun, cartoningRun, packClearanceAfter2,
 ];
 // The blocks either product's masters may use besides its own.
-export const GENERAL_BLOCKS = ['check', 'qa-sample'];
+export const GENERAL_BLOCKS = ['check', 'qa-sample', 'recipe-select', 'sensor-challenge'];
 /** The blocks a master offers: a packing master's (it has a pack) or an injectables master's. */
 export const blocksFor = (packing: boolean) => BLOCKS.filter((b) => GENERAL_BLOCKS.includes(b.id) || !!b.packing === packing);
 

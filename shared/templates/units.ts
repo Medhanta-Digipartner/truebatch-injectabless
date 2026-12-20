@@ -68,7 +68,7 @@ const TABLE: [string, Kind, Dec | string, string?][] = [
   ['SCU', 'Strong-Cobb hardness', '1'],
   ['g/h', 'mass rate', '1'], ['g/min', 'mass rate', '60'], ['kg/h', 'mass rate', '1000'], ['g/s', 'mass rate', '3600'],
   ['mL/h', 'volume rate', '1'], ['mL/min', 'volume rate', '60'], ['L/h', 'volume rate', '1000'], ['L/min', 'volume rate', '60000'], ['m³/h', 'volume rate', '1000000'], ['cfm', 'volume rate', CFM],
-  ['units/h', 'count rate', '1'], ['units/min', 'count rate', '60'], ['tablets/h', 'count rate', '1'], ['tablets/min', 'count rate', '60'],
+  ['units/h', 'count rate', '1'], ['units/min', 'count rate', '60'], ['tablets/h', 'count rate', '1'], ['tablets/min', 'count rate', '60'], ['packs/min', 'count rate', '60'],
   ['mA', 'current', '0.001'], ['A', 'current', '1'],
   ['W', 'power', '1'], ['kW', 'power', '1000'],
   ['kJ/kg', 'specific energy', '1'], ['kWh/kg', 'specific energy', '3600'],

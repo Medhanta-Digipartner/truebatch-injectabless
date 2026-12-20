@@ -3,6 +3,7 @@
  * the right line. A code says what the label says in words, so it can be typed from under the code when a scanner is off:
  *   D|batch|material code|lot|container   a container dispensed for a batch (MMS prints it on the dispensed label)
  *   B|batch|product code                  a batch (TrueBatch prints it: the batch labels of a batch record)
+ *   P|batch|material code|lot        a packing material issued to a packing batch (TrueBatch prints it with the batch labels)
  *   R|room code                           a room or line (TrueBatch prints it with the batch labels; the bare code is taken too)
  * Spaces inside a part are written %20, so several codes scanned one after another are separated by spaces.
  */
@@ -11,6 +12,8 @@ const plain = (x: string) => { try { return decodeURIComponent(x); } catch { ret
 export const materialCode = (c: { batchNo: string; material: string; lot: string; container: number | string }) => ['D', part(c.batchNo), part(c.material), part(c.lot), String(c.container)].join('|');
 export const batchCode = (c: { batchNo: string; product: string }) => ['B', part(c.batchNo), part(c.product)].join('|');
 export const roomCode = (code: string) => `R|${part(code)}`;
+
+export const issueCode = (c: { batchNo: string; material: string; lot: string }) => ['P', part(c.batchNo), part(c.material), part(c.lot)].join('|');
 
 export interface MaterialScan { batchNo: string; material: string; lot: string; container: string }
 /** The dispensed containers in one entry (codes separated by spaces or new lines), or what is wrong with it. */
@@ -28,6 +31,10 @@ export function readMaterials(raw: string): MaterialScan[] | { error: string } {
 export function readBatch(raw: string): { batchNo: string; product: string } | { error: string } {
   const p = raw.trim().split('|').map(plain);
   return p[0]?.toUpperCase() === 'B' && p.length === 3 && p[1] && p[2] ? { batchNo: p[1], product: p[2] } : { error: `"${raw.trim()}" is not a batch label's code: scan the code on the batch label.` };
+}
+export function readIssue(raw: string): { batchNo: string; material: string; lot: string } | { error: string } {
+  const p = raw.trim().split('|').map(plain);
+  return p[0]?.toUpperCase() === 'P' && p.length === 4 && p[1] && p[2] && p[3] ? { batchNo: p[1], material: p[2], lot: p[3] } : { error: `"${raw.trim()}" is not the code of an issue label: scan the issue label of the packing material.` };
 }
 export const readRoom = (raw: string) => { const p = raw.trim().split('|').map(plain); return p[0]?.toUpperCase() === 'R' && p[1] ? p[1] : plain(raw.trim()); };
 export const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();

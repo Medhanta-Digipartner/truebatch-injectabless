@@ -1,12 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import type { Content } from 'pdfmake/interfaces.js';
 import type { Step } from '../shared/master/schema.js';
-import { PLANT_TZ } from '../shared/plant-time.js';
+import { PLANT_TZ, plantDate } from '../shared/plant-time.js';
 import { findBlock } from '../shared/blocks/index.js';
 import { openSteps, PROVIDER_NAME, stepTitle, type Provider, type StepView } from '../shared/engine/index.js';
 import { WEIGHED } from '../shared/engine/dispense.js';
 import type { Annex, AnnexChart, AnnexRow, AnnexTable } from './annex.js';
-import type { LeadEntry } from './links.js';
+import { LOT_USABLE, type LeadEntry } from './links.js';
 import { batchEm } from './pull.js';
 import { pageFrame, plant } from './pdf.js';
 import { annexName, annexPage, small } from './record-layout.js';
@@ -111,9 +111,51 @@ async function equipment(app: FastifyInstance, l: LoadedBatch, steps: readonly L
       ...(cal.length ? [{ title: 'Instruments: last calibration', head: ['Code', 'Name', 'Calibrated', 'Result', 'Done by', 'Checked by', 'First used'], rows: cal } satisfies AnnexTable] : [])] }];
 }
 
-async function qc(app: FastifyInstance, l: LoadedBatch, steps: readonly Live[], asOf: string): Promise<Annex[]> {
-  const c = await app.links.lims.coas(l.batch.batchNo);
-  const base = { id: 'annex-qc', kind: 'release' as const, title: 'QC reports of the batch', source: PROVIDER_NAME.lims, url: app.suite('lims'), asOf, steps: [] as string[] };
+/** Packing (20 Dec 2026): the batch of TrueBatch Injectables whose filled units are packed, as it was released. */
+const bulkNo = (l: LoadedBatch, steps: readonly Live[]) => { const b = l.doc.pack && steps.find((s) => s.id === '0.1.0.1')?.values.bulk; return typeof b === 'string' ? b : null; };
+async function filledUnits(app: FastifyInstance, l: LoadedBatch, steps: readonly Live[], asOf: string): Promise<Annex[]> {
+  const no = bulkNo(l, steps);
+  if (!no) return [];
+  const base = { id: 'annex-filled-units', kind: 'filled-units' as const, title: 'Release of the filled units', reference: no, source: PROVIDER_NAME.truebatch_injectables, url: app.suite('truebatch_injectables'), asOf,
+    steps: stepsOf(steps, (b) => b === 'bulk-issue' || b === 'pack-batch-at-line' || b === 'finished-goods') };
+  const r = await app.links.truebatch_injectables.batch(no);
+  if (r.state !== 'ok') return r.state === 'absent' ? [] : [down(base, 'truebatch_injectables')];
+  const b = r.value;
+  if (!b) return [];
+  const at = (x: string | null | undefined) => (x ? plant(new Date(x)) : '—');
+  return [{ ...base, verdict: b.released ? 'pass' : 'fail', facts: [['Batch', no], ['Product', `${dash(b.productCode)} ${b.productName ?? ''}`.trim()], ['Status', words(b.status.toLowerCase())], ['Date of manufacture', b.mfgDate ? plantDate(b.mfgDate) : '—']],
+    tables: [{ title: 'What the batch record of the filled units says', head: ['Fact', 'Value'], widths: [200, '*'], rows: ([
+      ['Released by', dash(b.releasedBy)], ['Released on', at(b.releasedAt)], ['Manufacture completed', at(b.completedAt)], ['Master batch record', b.masterVersion ? `version ${b.masterVersion}` : '—'],
+      ['Good units after inspection', b.goodQuantity ? `${figure(b.goodQuantity)} ${b.goodUnit ?? 'units'}` : '—'], ['Yield', b.yieldPercent ? `${Number(b.yieldPercent).toFixed(1)} %` : '—'],
+    ] as const).map((cells) => ({ cells: [...cells] })) }] }];
+}
+
+/** Packing: every lot of packing material issued, as MMS has it: its status, its dates and the report QC passed it on. */
+async function packMaterials(app: FastifyInstance, l: LoadedBatch, steps: readonly Live[], asOf: string): Promise<Annex[]> {
+  const pack = l.doc.pack;
+  if (!pack) return [];
+  const of = (s: Live) => pack.materials.find((m) => m.key === (s.step.settings.material as { formula?: string } | undefined)?.formula);
+  const issues = steps.filter((s) => s.step.block.id === 'pack-material-issue' && typeof s.values.lot === 'string' && of(s));
+  if (!issues.length) return [];
+  const base = { id: 'annex-packing-materials', kind: 'materials' as const, title: 'Packing materials issued: status and QC report of each lot', source: PROVIDER_NAME.mms, url: app.suite('mms'), asOf,
+    steps: stepsOf(steps, (b) => ['pack-material-issue', 'pack-material-at-line', 'printed-reconciliation', 'pack-material-return'].includes(b)) };
+  const read = await Promise.all(issues.map((s) => app.links.mms.lot(s.values.lot as string)));
+  if (read.some((r) => r.state === 'down')) return [down(base, 'mms')];
+  if (read.every((r) => r.state !== 'ok')) return [];
+  const day = (x: string | null | undefined) => (x ? plantDate(x.slice(0, 10)) : '—');
+  const rows = issues.map((s, i): AnnexRow => {
+    const r = read[i]!; const m = of(s)!; const lot = r.state === 'ok' ? r.value : null; const q = s.values.issued;
+    const ok = !!lot && LOT_USABLE.includes(lot.status);
+    return { cells: [m.code, m.name, s.values.lot as string, q && typeof q === 'object' && 'value' in q ? `${String(q.value)} ${String(q.unit)}` : '—', lot ? words(lot.status) : 'Not in MMS', day(lot?.expiryDate), day(lot?.retestDate), dash(lot?.qcReportRef)], verdict: ok ? 'pass' : 'fail' };
+  });
+  return [{ ...base, verdict: rows.some((x) => x.verdict === 'fail') ? 'fail' : 'pass', facts: [['Batch', l.batch.batchNo], ['Lots issued', String(rows.length)]],
+    tables: [{ title: 'Every lot issued', head: ['Code', 'Material', 'Lot', 'Issued', 'Status in MMS', 'Expiry', 'Retest', 'QC report'], widths: [55, '*', 75, 75, 75, 70, 70, 80], rows }] }];
+}
+
+/** The QC reports of the batch; `bulk`: those of the filled units a packing batch packs. */
+async function qc(app: FastifyInstance, l: LoadedBatch, steps: readonly Live[], asOf: string, bulk: string | null = null): Promise<Annex[]> {
+  const c = await app.links.lims.coas(bulk ?? l.batch.batchNo);
+  const base = { id: bulk ? 'annex-qc-filled-units' : 'annex-qc', kind: 'release' as const, title: bulk ? `QC reports of the filled units ${bulk}` : 'QC reports of the batch', source: PROVIDER_NAME.lims, url: app.suite('lims'), asOf, steps: [] as string[] };
   if (c.state !== 'ok') return c.state === 'absent' ? [] : [down(base, 'lims')];
   if (!c.value.length) return [];
   const r = await app.links.lims.results(c.value.map((x) => x.coaId));
@@ -123,8 +165,8 @@ async function qc(app: FastifyInstance, l: LoadedBatch, steps: readonly Live[], 
     const results = r.value.filter((y) => y.coaId === x.coaId);
     // The steps that took a result of this report.
     const took = steps.filter((s) => Object.values(s.source).some((src) => 'ref' in src && !!src.ref && results.some((y) => y.resultId === src.ref))).map((s) => s.id);
-    return { id: `annex-qc-${(x.coaNumber ?? x.coaId).replace(/[^\w-]/g, '-')}`, kind: ipc ? 'in-process' : 'release', title: ipc ? 'In-process QC report' : 'Certificate of analysis', reference: x.coaNumber ?? undefined,
-      source: PROVIDER_NAME.lims, url: app.suite('lims'), asOf, steps: took, verdict: x.decision === 'APPROVED' ? 'pass' : 'fail',
+    return { id: `annex-qc-${(x.coaNumber ?? x.coaId).replace(/[^\w-]/g, '-')}`, kind: ipc ? 'in-process' : 'release', title: `${bulk ? 'Filled units: ' : ''}${ipc ? (bulk ? 'in-process QC report' : 'In-process QC report') : bulk ? 'certificate of analysis' : 'Certificate of analysis'}`, reference: x.coaNumber ?? undefined,
+      source: PROVIDER_NAME.lims, url: app.suite('lims'), asOf, steps: took.length || !bulk ? took : stepsOf(steps, (b) => b === 'bulk-issue'), verdict: x.decision === 'APPROVED' ? 'pass' : 'fail',
       facts: [['Sample', dash(x.sampleNumber)], ['Item', `${dash(x.itemCode)} ${x.itemName ?? ''}`.trim()], ['Specification', x.specNumber ? `${x.specNumber}${x.specVersion ? `, version ${x.specVersion}` : ''}` : '—'],
         ['Decision', `${words((x.decision ?? '').toLowerCase())}${x.decidedBy ? ` by ${x.decidedBy}` : ''}${x.decidedAt ? `, ${plant(new Date(x.decidedAt))}` : ''}`]],
       tables: [{ title: 'Results', head: ['Test', 'Limit', 'Result', 'Analysis', 'Laboratory'], widths: ['*', 200, 130, 90, 110], empty: 'QLIMS publishes no approved result for this report.',
@@ -210,8 +252,10 @@ async function machines(app: FastifyInstance, l: LoadedBatch, steps: readonly Li
 export async function batchAnnexes(app: FastifyInstance, l: LoadedBatch): Promise<Annex[]> {
   const steps = live(l);
   const asOf = l.now.toISOString();
-  const [a, b, c, d, e] = await Promise.all([dispensing(app, l, steps, asOf), equipment(app, l, steps, asOf), qc(app, l, steps, asOf), environment(app, l, steps, asOf), machines(app, l, steps, asOf)]);
-  return [...a, ...b, ...c.filter((x) => x.kind === 'in-process'), ...d, ...e, ...c.filter((x) => x.kind !== 'in-process')];
+  const bulk = bulkNo(l, steps);
+  const [a, b, c, d, e, f, g, h] = await Promise.all([dispensing(app, l, steps, asOf), equipment(app, l, steps, asOf), qc(app, l, steps, asOf), environment(app, l, steps, asOf), machines(app, l, steps, asOf),
+    filledUnits(app, l, steps, asOf), bulk ? qc(app, l, steps, asOf, bulk) : Promise.resolve([]), packMaterials(app, l, steps, asOf)]);
+  return [...f, ...g, ...h, ...a, ...b, ...c.filter((x) => x.kind === 'in-process'), ...d, ...e, ...c.filter((x) => x.kind !== 'in-process')];
 }
 
 /** One attached report as a PDF of its own: the same page as in the record. */

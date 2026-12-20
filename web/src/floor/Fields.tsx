@@ -172,7 +172,7 @@ export function FieldInput({ f, unit, saved, picks = [], note, options = [], loa
       </form>
     ) : (
       <form className="scan" onSubmit={submit}>
-        <input id={id} className="text" autoComplete="off" spellCheck={false} value={text} disabled={disabled} maxLength={200} placeholder={f.scan === 'batch' ? 'Scan the batch label' : 'Scan the room or line'} onChange={(e) => set(e.target.value)} onBlur={blurSave} />
+        <input id={id} className="text" autoComplete="off" spellCheck={false} value={text} disabled={disabled} maxLength={200} placeholder={{ batch: 'Scan the batch label', bulk: 'Scan the batch label on the trays', issued: 'Scan the issue label', room: 'Scan the room or line' }[f.scan]} onChange={(e) => set(e.target.value)} onBlur={blurSave} />
         {!text && <span className="muted small">No scanner? Type the code printed under the label's picture.</span>}
       </form>
     );
