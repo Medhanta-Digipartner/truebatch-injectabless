@@ -10,8 +10,9 @@ import { groupedNumbers, batchText, batchView, deviations, exceptions, exception
 import type { LoadedBatch } from './routes/batches.js';
 import { Dec, roundedText } from '../shared/templates/index.js';
 import type { Annex } from './annex.js';
+import { batchSummary } from './batch-summary.js';
 import { pageFrame, plant, runs } from './pdf.js';
-import { anchor, annexName, annexPage, bare, C, card, chip, CPP_RUN, factGrid, FULL, grey, grid, heading, linesIn, linked, list, matrix, pageOf, pill, section, small, th, type Extra } from './record-layout.js';
+import { anchor, annexName, annexPage, bare, C, card, chip, CPP_RUN, factGrid, summaryTable, F, limitBar, stageColor, stageTint, FULL, grey, grid, heading, linesIn, linked, list, matrix, pageOf, pill, section, small, th, type Extra } from './record-layout.js';
 import { plantText } from '../shared/plant-time.js';
 
 // A signature of the batch; `step` is the step instance of a step signature.
@@ -60,7 +61,7 @@ const ROLE: Record<string, string> = { api: 'API', excipient: 'Excipient', solve
 const checksOf = (r: Stored) => (r.ok ? Object.entries(r).filter(([k, v]) => /check$/i.test(k) && v && typeof v === 'object') as [string, { pass: boolean; shown: string }][] : []);
 
 // What the record shows of a step, worked out once and laid out as a card, a checklist or a table of rounds.
-interface Shown { name: string; label: string; cpp: boolean; text: string; note: string; hand: boolean; changes: StepView['replaced'] }
+interface Shown { name: string; label: string; cpp: boolean; text: string; note: string; hand: boolean; changes: StepView['replaced']; is?: 'lot' | 'place' | 'yes' | 'no' }
 interface Verdict { text: string; kind: 'pass' | 'fail' | 'wait' }
 interface Worked { name: string; label: string; cpp: boolean; result: string; limit: string; lines: string[]; verdicts: Verdict[]; error?: string }
 const VERDICT_FILL = { pass: C.pass, fail: C.red, wait: C.slate };
@@ -135,7 +136,7 @@ export function batchRecord(r: RecordInput, by: string, printedAt = new Date(), 
   };
   const annexes = r.annexes ?? [];
   const annexesOf = (ids: readonly string[]) => annexes.filter((a) => a.steps.some((s) => ids.includes(s)));
-  const annexLinks = (ids: readonly string[]): Content[] => annexesOf(ids).map((a) => linked(`Report: ${annexName(a)}`, a.id, { margin: [0, 1, 0, 0], bold: true, decoration: 'underline' }));
+  const annexLinks = (ids: readonly string[]): Content[] => { const mine = annexesOf(ids); return !mine.length ? [] : [{ text: [{ text: 'Reports:  ', bold: true, color: C.grey }, ...mine.flatMap((a, i) => [...(i ? [{ text: '   ·   ', color: C.grey }] : []), ...runs(annexName(a)).map((t) => ({ ...t, linkToDestination: a.id, color: C.brand, bold: true }))])], fontSize: F.base, margin: [4, 3, 0, 0] } as unknown as Content]; };
 
   const stageAt = (si: number) => `stage-${si + 1}`;
   const stageSteps = doc.stages.map((_s, si) => steps.filter((v) => v.key.stage === si));
@@ -155,19 +156,18 @@ export function batchRecord(r: RecordInput, by: string, printedAt = new Date(), 
       { text: runs(`${record} ${r.batch.batchNo}`), fontSize: 18, bold: true, color: '#ffffff' },
       { text: runs(`${h.productCode} · ${h.productName}`), fontSize: 11, color: '#ffffff', margin: [0, 1, 0, 0] }], fillColor: C.brand, margin: [6, 4, 6, 6] }],
     [{ text: runs(banner[0]), fontSize: 10.5, bold: true, color: '#ffffff', fillColor: banner[1], margin: [6, 3, 6, 3] }]] }, layout: bare } as Content,
-    { margin: [0, 8, 0, 0], table: { widths: [90, '*', 90, '*', 90, '*'], body: [
-      [th('Product'), small(`${h.productCode} · ${h.productName}`), th('Batch no.'), small(r.batch.batchNo, { bold: true }), th('Status'), small(statusWords(view.status, !!doc.pack, true), { bold: true })],
+    { margin: [0, 8, 0, 0], table: { widths: [80, '*', 80, '*', 90, 120], body: [
       doc.pack ? [th('Pack'), small(`${doc.pack.type}, ${doc.pack.unitsPerPack} ${doc.pack.unitsPerPack === 1 ? 'filled unit' : 'filled units'} per pack, ${doc.pack.packsPerCarton} ${doc.pack.packsPerCarton === 1 ? 'pack' : 'packs'} per carton; ${doc.pack.destination}${doc.pack.mrp ? `, MRP Rs. ${doc.pack.mrp}` : ''}`),
         th('Filled units'), small(`${doc.pack.bulkCode} · batch ${valueText(facts?.values.bulk)} · ${grouped(facts?.values.units)} issued · line ${valueText(facts?.values.line)}${facts?.results.expiry?.ok ? ` · ${facts.results.expiry.shown}` : ''}`),
         th('Master version'), small(`version ${r.versionNo}`)]
         : [th('Batch'), small(batchText(doc)), th('Formula'), small(`mg per ${h.batchUnit === 'units' ? 'unit' : 'mL'}`), th('Master version'), small(`version ${r.versionNo}`)],
-      [th('Issued'), small(`${r.issuedByName}, ${plant(r.batch.issuedAt)}`), th('Times'), small('plant time (IST)'), th('Changed values'), small('marked CHANGED; the original is struck through, with the reason', { color: C.red })],
+      [th('Status'), small(statusWords(view.status, !!doc.pack, true), { bold: true }), th('Issued'), small(`${r.issuedByName}, ${plant(r.batch.issuedAt)}`), th('Times'), small('plant time (IST)')],
     ] }, layout: list(0) } as Content,
     // The figures an auditor looks for first.
     { margin: [0, 8, 0, 0], table: { widths: ['*', '*', '*', '*', '*', '*'], body: [([
-      ['Checks in limits', String(passed), C.pass], ['Checks out of limits', String(failedChecks), failedChecks ? C.red : C.ink], ['Values changed', String(changed), changed ? C.red : C.ink],
-      ['Deviation notes', String(events.filter((e) => e.kind === 'note').length), C.ink], ['Timers that ran over', String(lateItems(doc, events, now).length), C.ink], ['Signatures', String(r.signatures.length), C.ink],
-    ] as const).map(([l, n, color]) => ({ stack: [{ text: n, fontSize: 16, bold: true, color, alignment: 'center' }, small(l, { color: C.grey, alignment: 'center' })], fillColor: C.neutral, margin: [0, 2, 0, 3] }))] },
+      ['Checks in limits', String(passed), C.pass], ['Checks out of limits', String(failedChecks), failedChecks ? C.red : C.ink], ['Values changed', String(changed), changed ? C.wait : C.ink],
+      ['Deviation notes', String(events.filter((e) => e.kind === 'note').length), C.ink], ['Timers that ran over', String(lateItems(doc, events, now).length), C.ink], ['Signatures', String(r.signatures.length), C.lot],
+    ] as const).map(([l, n, color]) => ({ stack: [{ text: n, fontSize: 20, bold: true, color, alignment: 'center' }, small(l, { color: C.ink, alignment: 'center' })], fillColor: color === C.pass ? C.passTint : color === C.red ? C.failTint : color === C.wait ? '#fdf1dc' : color === C.lot ? '#e5eff8' : C.neutral, margin: [0, 3, 0, 4] }))] },
     layout: { hLineWidth: () => 0, vLineWidth: (i: number) => (i === 0 || i === 6 ? 0 : 3), vLineColor: () => '#ffffff' } } as unknown as Content,
   ];
 
@@ -185,12 +185,15 @@ export function batchRecord(r: RecordInput, by: string, printedAt = new Date(), 
       const some = mine.some((v) => v.events.length);
       const out = count(mine, 'fail'), notes = mine.reduce((n, v) => n + v.events.filter((e) => e.kind === 'note').length, 0);
       const [from, to] = span(mine);
-      return [linked(`${si + 1}. ${s.name}`, stageAt(si), { bold: true }),
+      return [{ ...(linked(`${si + 1}. ${s.name}`, stageAt(si), { bold: true, color: '#ffffff' }) as object), fillColor: stageColor(si) },
         all ? pill('Complete', C.pass) : ended ? pill('Terminated', C.slate) : some ? pill('Under way', C.wait) : pill('To do', C.slate),
         small(from), small(to), small(yieldsOf(si).map((y) => y.replace(/^yield /, '')).join('\n') || '—'), small(String(count(mine, 'pass')), { alignment: 'right' }), small(String(out), { alignment: 'right', ...(out ? { bold: true, color: C.red } : {}) }),
         small(String(notes), { alignment: 'right' }), ...(annexes.length ? [small(String(annexesOf(mine.map((v) => v.id)).length), { alignment: 'right' })] : [])] as TableCell[];
     }));
-  content.push(...glance);
+  const summary = batchSummary({ pack: !!doc.pack, status: statusWords(view.status, !!doc.pack), ended: !!ended, steps, stages: doc.stages.map((s) => s.name), blockOf: blockFor, checks: (v) => workedOf.get(v.id)!, stepName, events, batchEvents,
+    made: `${doc.pack ? `${h.productName}, batch ${valueText(facts?.values.bulk)}` : `${batchText(doc).split(' · ')[0]} of ${h.productName}`}, to master version ${r.versionNo}`,
+    deviations: devs, late: lateItems(doc, events, now).length, signatures: r.signatures.length, annexes });
+  content.push(...summaryTable(summary), { text: ' ', fontSize: 1, pageBreak: 'before' } as Content, ...glance);
 
   // ---- The sections, first collected, so the contents list only what the record has.
   const body: Content[] = [];
@@ -206,7 +209,7 @@ export function batchRecord(r: RecordInput, by: string, printedAt = new Date(), 
     const plain = b.fields.filter((f) => f.cpp && v.values[f.name] !== undefined && !checked.has(f.name));
     // New cells for each row: pdfmake lays out (and changes) the object it is given.
     const place = () => [small(doc.stages[v.key.stage]!.name), stepLink(v.id, stepName(v))];
-    return [...worked.map((w) => [...place(), small(w.label), small(w.result || (w.error ?? w.lines[0] ?? ''), { bold: true }), small(w.limit || '—'), verdictCell(w)] as TableCell[]),
+    return [...worked.map((w) => [...place(), small(w.label), small(w.result || (w.error ?? w.lines[0] ?? ''), { bold: true }), { stack: [small(w.limit || '—'), ...limitBar(w.result, w.limit, 100, w.verdicts.some((x) => x.kind === 'wait'))] }, verdictCell(w)] as TableCell[]),
       ...plain.map((f) => [...place(), small(f.label), small(valueText(v.values[f.name], unitOf(v)), { bold: true }), small('—'), small('recorded', { color: C.grey, alignment: 'center' })] as TableCell[])];
   });
   if (cpps.length) add('Critical process parameters', 'cpp', section('Critical process parameters', 'cpp', [95, '*', 160, 110, 120, 78], ['Stage', 'Step', 'Parameter', 'Result', 'Limit', 'Verdict'], cpps));
@@ -216,7 +219,7 @@ export function batchRecord(r: RecordInput, by: string, printedAt = new Date(), 
     const seen = new Map<string, StepView>();
     for (const id of ids) { const v = byId.get(id); if (v) { const n = `${v.key.stage + 1}.${v.key.step + 1}`; if (!seen.has(n)) seen.set(n, v); } }
     const all = [...seen].sort(([, a], [, b]) => a.key.stage - b.key.stage || a.key.step - b.key.step);
-    return all.length ? { text: all.flatMap(([n, v], i) => [...(i ? [{ text: ', ', color: C.grey }] : []), { text: n, linkToDestination: stepAt(v.id), color: C.brand }]), fontSize: 7.5 } as unknown as Content : small('—');
+    return all.length ? { text: all.flatMap(([n, v], i) => [...(i ? [{ text: ', ', color: C.grey }] : []), { text: n, linkToDestination: stepAt(v.id), color: C.brand }]), fontSize: F.base } as unknown as Content : small('—');
   };
   if (annexes.length) add('Reports attached', 'reports', section('Reports attached', 'reports', [42, '*', 80, 115, 190, 70], ['Annex', 'Report (opens the annex)', 'From', 'Read', 'Used by steps', 'Result'], annexes.map((a, i) => [
     small(`Annex ${i + 1}`, { bold: true }), linked(annexName(a), a.id), small(a.source), small(plant(a.asOf)), stepNumbers(a.steps),
@@ -265,16 +268,16 @@ export function batchRecord(r: RecordInput, by: string, printedAt = new Date(), 
     return first === undefined || first === `${v.key.stage + 1}.${v.key.step + 1}` ? remark : `remark as at step ${first}`;
   });
   const changeLines = (x: Shown, stockUnit?: string): Content[] => x.changes.map((c) => ({ text: [{ text: 'was ' }, ...runs(valueText(c.was, stockUnit)).map((t) => ({ ...t, decoration: 'lineThrough' as const })),
-    ...runs(`${c.outOfLimits?.length ? ` · OUT OF LIMITS then (${outOfLimitsThen(c.outOfLimits, true)}), changed before signing` : ''} · reason: ${c.reason} · ${who(c.person)}, ${plant(c.at)}`)], fontSize: 6.5, color: C.red }) as Content);
-  const CHANGED = { text: '  CHANGED', bold: true, color: C.red };
-  const labelText = (label: string, cpp: boolean, extra: Extra = {}): Content => ({ text: [...runs(label), ...(cpp ? [{ text: ' ' }, CPP_RUN] : [])], fontSize: 7.5, ...extra }) as Content;
+    ...runs(`${c.outOfLimits?.length ? ` · OUT OF LIMITS then (${outOfLimitsThen(c.outOfLimits, true)}), changed before signing` : ''} · reason: ${c.reason} · ${who(c.person)}, ${plant(c.at)}`)], fontSize: F.note, color: C.red }) as Content);
+  const CHANGED = { text: '\u00a0CHANGED\u00a0', bold: true, fontSize: 7, color: C.red, background: '#ffe58a' };
+  const labelText = (label: string, cpp: boolean, extra: Extra = {}): Content => ({ text: [...runs(label), ...(cpp ? [{ text: ' ' }, CPP_RUN] : [])], fontSize: F.base, ...extra }) as Content;
   // A note the same for several values of the step (one MMS weighing gives gross and tare) is written once, under them.
   const shared = (xs: readonly Shown[]) => [...new Set(xs.map((x) => x.note).filter((n, _i, a) => n && a.filter((m) => m === n).length > 1))];
   const noteRef = (notes: readonly string[], n: string) => `(${notes.indexOf(n) + 1})`;
-  const refRun = (x: Shown, notes: readonly string[]) => (x.note && notes.includes(x.note) ? [{ text: ` ${noteRef(notes, x.note)}`, fontSize: 6, bold: false, color: x.hand ? C.wait : C.grey }] : []);
+  const refRun = (x: Shown, notes: readonly string[]) => (x.note && notes.includes(x.note) ? [{ text: ` ${noteRef(notes, x.note)}`, fontSize: 7, bold: false, color: x.hand ? C.wait : C.grey }] : []);
   const noteLine = (x: Shown, notes: readonly string[]): Content[] => (!x.note || notes.includes(x.note) ? [] : [grey(x.note, x.hand ? { color: C.wait, bold: true } : {})]);
   const valueCell = (x: Shown, notes: readonly string[], stockUnit?: string): Content => ({ stack: [
-    { text: [...runs(x.text), ...refRun(x, notes), ...(x.changes.length ? [CHANGED] : [])], fontSize: 7.5, bold: true } as Content, ...changeLines(x, stockUnit), ...noteLine(x, notes)] });
+    { text: [...runs(x.text), ...(x.is === 'yes' ? runs(' ✓') : x.is === 'no' ? runs(' ×') : []), ...refRun(x, notes), ...(x.changes.length ? [{ text: '  ' }, CHANGED] : [])], fontSize: F.base, bold: true, ...(x.is ? { color: VALUE_COLOR[x.is] } : {}) } as Content, ...changeLines(x, stockUnit), ...noteLine(x, notes)] });
   const noteList = (notes: readonly string[], xs: readonly Shown[]): Content[] => notes.map((n, i) => grey(`(${i + 1}) ${n}`, { margin: [3, 2, 0, 0], ...(xs.some((x) => x.note === n && x.hand) ? { color: C.wait, bold: true } : {}) }));
 
   const eventLine = (v: StepView, e: StepEvent): Content => {
@@ -289,7 +292,7 @@ export function batchRecord(r: RecordInput, by: string, printedAt = new Date(), 
     // The signer's training in the step's skill (owner, 17 Nov 2026): from Recruitment, or typed by hand.
     const trained = trainingOf(e);
     const training = trained ? ` · ${trained.from === 'hand' ? trainingText(trained).toUpperCase() : trainingText(trained)}` : '';
-    return { text: [{ text: `${kind}: `, bold: true }, ...runs(`${who(e.person)}, ${plant(e.at)}${sig ? ` · signed "${MEANING[sig.meaning] ?? sig.meaning}"` : ''}${training}${extra}`)], fontSize: 7,
+    return { text: [{ text: `${kind}: `, bold: true }, ...runs(`${who(e.person)}, ${plant(e.at)}${sig ? ` · signed "${MEANING[sig.meaning] ?? sig.meaning}"` : ''}${training}${extra}`)], fontSize: F.sign,
       ...(e.kind === 'late' || e.kind === 'sent_back' || trained?.from === 'hand' ? { color: C.red } : {}) } as Content;
   };
   const signed = (v: StepView) => v.events.filter((e) => e.kind !== 'value').map((e) => eventLine(v, e));
@@ -304,40 +307,45 @@ export function batchRecord(r: RecordInput, by: string, printedAt = new Date(), 
   };
   const statePill = (v: StepView): TableCell => {
     const words = stateWords(v);
-    return bad(v) ? { stack: [{ text: words, fontSize: 7, bold: true, color: '#ffffff', alignment: 'center' }, { text: 'OUT OF LIMITS', fontSize: 6, bold: true, color: '#ffffff', alignment: 'center' }], fillColor: C.red } as TableCell
-      : pill(words, stateFill(v.state, !!ended), { margin: [0, 2, 0, 0] });
+    return bad(v) ? { stack: [{ text: words, fontSize: F.sign, bold: true, color: '#ffffff', alignment: 'center' }, { text: 'OUT OF LIMITS', fontSize: 7, bold: true, color: '#ffffff', alignment: 'center' }], fillColor: C.red, margin: [0, 5, 0, 0] } as TableCell
+      : pill(words, stateFill(v.state, !!ended), { fontSize: 9, margin: [0, 8, 0, 0] });
   };
-  const titleCell = (text: string, extra: Extra = {}): TableCell => ({ text: runs(text), bold: true, fontSize: 9.5, fillColor: C.tint, color: C.ink, margin: [0, 1, 0, 1], ...extra }) as TableCell;
+  const titleCell = (v: StepView, text: string, extra: Extra = {}): TableCell => {
+    const kind = stepKind(blockFor(v));
+    return { stack: [...(kind ? [{ text: kind, fontSize: 7, bold: true, characterSpacing: 0.6, color: stageColor(v.key.stage) }] : []), { text: runs(text), bold: true, fontSize: F.step, color: C.ink }], fillColor: stageTint(v.key.stage), margin: [0, 1, 0, 2], ...extra } as unknown as TableCell;
+  };
   // Parameter, result, limit, verdict; how it was worked out in small type under it, across the whole width.
+  const failed = (w: Worked) => !!w.error || w.verdicts.some((x) => x.kind === 'fail');
+  const tone = (w: Worked): Extra => (failed(w) ? { fillColor: C.failTint } : w.cpp ? { fillColor: C.cppTint } : {});
   const calcTable = (ws: readonly Worked[], more: Content[]): Content => {
     const body: TableCell[][] = [];
     const joined = new Set<number>();
-    if (ws.some((w) => w.result || w.error)) body.push(['Calculation or check', 'Result', 'Limit', 'Verdict'].map((t, i) => ({ text: t, fontSize: 6.5, bold: true, color: C.grey, ...(i === 3 ? { alignment: 'center' } : {}) })) as TableCell[]);
+    if (ws.some((w) => w.result || w.error)) body.push(['Calculation or check', 'Result', 'Limit', 'Verdict'].map((t, i) => ({ text: t, fontSize: F.note, bold: true, color: C.grey, fillColor: C.neutral, ...(i === 3 ? { alignment: 'center' } : {}) })) as TableCell[]);
     for (const w of ws) {
       if (w.error) { body.push([labelText(w.label, w.cpp, { bold: true }) as TableCell, { ...(small(w.error, { color: C.red }) as object), colSpan: 3 } as TableCell, '', '']); continue; }
       // A check in words: the words stand where the figure would.
-      if (!w.result) { body.push([{ colSpan: 3, text: [...runs(w.label).map((t) => ({ ...t, bold: true })), ...(w.cpp ? [{ text: ' ' }, CPP_RUN] : []), ...(w.lines.length ? runs(`: ${w.lines.join(' · ')}`) : [])], fontSize: 7.5 } as TableCell, '', '', verdictCell(w)]); continue; }
-      body.push([labelText(w.label, w.cpp, { bold: true }) as TableCell, small(w.result, { bold: true }) as TableCell, small(w.limit) as TableCell, verdictCell(w)]);
+      if (!w.result) { body.push([{ colSpan: 3, text: [...runs(w.label).map((t) => ({ ...t, bold: true })), ...(w.cpp ? [{ text: ' ' }, CPP_RUN] : []), ...(w.lines.length ? runs(`: ${w.lines.join(' · ')}`) : [])], fontSize: F.base, ...tone(w) } as TableCell, '', '', { ...(verdictCell(w) as object), ...tone(w) } as TableCell]); continue; }
+      body.push([labelText(w.label, w.cpp, { bold: true }) as TableCell, small(w.result, { bold: true, fontSize: 10, ...(failed(w) ? { color: C.red } : {}) }) as TableCell, { stack: [small(w.limit), ...limitBar(w.result, w.limit, 84, w.verdicts.some((x) => x.kind === 'wait'))] } as TableCell, verdictCell(w)].map((c) => ({ ...(c as object), ...tone(w) })) as TableCell[]);
       if (w.lines.length) { joined.add(body.length); body.push([{ colSpan: 4, stack: w.lines.map((l) => grey(l)) } as TableCell, '', '', '']); }
     }
-    return { stack: [...(body.length ? [{ table: { widths: ['*', 78, 96, 62], body }, layout: { ...grid, hLineWidth: (i: number) => (i === 0 || i === body.length || joined.has(i) ? 0 : 0.4) } } as Content] : []), ...more] };
+    return { stack: [...(body.length ? [{ table: { dontBreakRows: true, widths: ['*', 84, 100, 62], body }, layout: { ...grid, hLineWidth: (i: number) => (i === 0 || i === body.length || joined.has(i) ? 0 : 0.4) } } as Content] : []), ...more] };
   };
 
   // How tall a card will be, about: a short one stays whole on its page, a tall one may run on (no white half pages).
-  const height = (left: number, right: number, under: number) => Math.max(left, right) * 11 + under * 9 + 30;
-  const leftLines = (xs: readonly Shown[], notes: readonly string[], w: number) => xs.reduce((n, x) => n + Math.max(linesIn(x.label, w * 0.36, 7.5), linesIn(x.text, w * 0.6, 7.5) + (x.note && !notes.includes(x.note) ? linesIn(x.note, w * 0.6, 6.5) : x.note ? 1 : 0) + x.changes.length * 2) + 0.4, 0) + notes.reduce((n, t) => n + linesIn(t, w, 6.5), 0);
-  const rightLines = (ws: readonly Worked[], w: number) => 1 + ws.reduce((n, x) => n + Math.max(1, 1 + x.lines.reduce((m, l) => m + linesIn(l, w, 6.5) * 0.85, 0)) + 0.4, 0);
+  const height = (left: number, right: number, under: number) => Math.max(left, right) * 13.5 + under * 11 + 44;
+  const leftLines = (xs: readonly Shown[], notes: readonly string[], w: number) => xs.reduce((n, x) => n + Math.max(linesIn(x.label, w * 0.36, F.base), linesIn(x.text, w * 0.6, F.base) + (x.note && !notes.includes(x.note) ? linesIn(x.note, w * 0.6, F.note) : x.note ? 1 : 0) + x.changes.length * 2) + 0.4, 0) + notes.reduce((n, t) => n + linesIn(t, w, F.note), 0);
+  const rightLines = (ws: readonly Worked[], w: number) => 1 + ws.reduce((n, x) => n + Math.max(1, 1 + x.lines.reduce((m, l) => m + linesIn(l, w, F.note) * 0.85, 0)) + 0.4, 0);
 
   const moreLines = (v: StepView): Content[] => [
     ...(v.inputChanged.length ? [small(`Worked out again: an input was corrected later (${v.inputChanged.map((e) => `${who(e.person)}, ${plant(e.at)}`).join('; ')})`, { color: C.red })] : []),
     ...(!workedOf.get(v.id)!.length && !v.inputChanged.length && stepOf(v).flow.kind === 'qa-hold' ? [small('QA hold')] : []),
   ];
-  type Part = { content: Content; tall: number };
+  type Part = { content: Content; tall: number; whole: boolean };
   /** What the master wrote for the step (recipe, acid and alkali, sensor and fault): one line under its title. */
   const setBy = (v: StepView, block: Block | undefined) => {
     const texts = block ? masterTexts(block, stepOf(v).settings) : [];
-    return { texts, lines: linesIn(`Set by the master ${texts.map((t) => t.join(': ')).join(' · ')}`, FULL - 20, 7.5),
-      cell: { text: [{ text: 'Set by the master   ', bold: true, color: C.brand }, ...texts.flatMap(([l, t], i) => [{ text: runs(`${i ? '   ·   ' : ''}${l}: `), color: C.grey }, { text: runs(t), bold: true }])], fontSize: 7.5, fillColor: '#FFF7F0' } as unknown as TableCell };
+    return { texts, lines: linesIn(`Set by the master ${texts.map((t) => t.join(': ')).join(' · ')}`, FULL - 20, F.base),
+      cell: { text: [{ text: 'Set by the master   ', bold: true, color: C.brand }, ...texts.flatMap(([l, t], i) => [{ text: runs(`${i ? '   ·   ' : ''}${l}: `), color: C.grey }, { text: runs(t), bold: true }])], fontSize: F.base, fillColor: '#FFF7F0' } as unknown as TableCell };
   };
   const stepCard = (v: StepView): Part => {
     const block = blockFor(v);
@@ -362,25 +370,25 @@ export function batchRecord(r: RecordInput, by: string, printedAt = new Date(), 
       const half = Math.ceil(checks.length / 2);
       const two = checks.length > 8;
       const checkRows = (part: readonly Shown[], from: number): Content => ({ table: { widths: [14, '*', 46, 16], body: [
-        ['#', 'Check', 'Answer', ''].map((t) => ({ text: t, fontSize: 6.5, bold: true, color: C.grey })) as TableCell[],
+        ['#', 'Check', 'Answer', ''].map((t) => ({ text: t, fontSize: F.note, bold: true, color: C.grey })) as TableCell[],
         ...part.map((x, i) => {
           const ok = x.text === expectedOf(block!, x.name);
           return [small(String(from + i + 1), { color: C.grey }), { stack: [labelText(x.label, x.cpp), ...changeLines(x), ...noteLine(x, notes)] },
-            { text: [...runs(x.text), ...(x.changes.length ? [CHANGED] : [])], fontSize: 7.5, bold: true, color: ok ? C.pass : C.red }, { text: runs(ok ? '✓' : '×'), fontSize: 9, bold: true, color: ok ? C.pass : C.red, alignment: 'center' }] as TableCell[];
+            { text: [...runs(x.text), ...(x.changes.length ? [CHANGED] : [])], fontSize: F.base, bold: true, color: ok ? C.pass : C.red }, { text: runs(ok ? '✓' : '×'), fontSize: 9, bold: true, color: ok ? C.pass : C.red, alignment: 'center' }] as TableCell[];
         })] }, layout: grid }) as Content;
-      rows.push([{ ...(factGrid(facts, 3, 88) as object), colSpan: 3 } as TableCell, '', '']);
+      rows.push([{ ...(factGrid(facts, 3, 100) as object), colSpan: 3 } as TableCell, '', '']);
       rows.push([{ colSpan: 3, stack: [two ? { table: { widths: ['*', 10, '*'], body: [[checkRows(checks.slice(0, half), 0), '', checkRows(checks.slice(half), half)]] }, layout: bare } as Content : checkRows(checks, 0), ...noteList(notes, xs)] } as TableCell, '', '']);
       rows.push([{ ...(calcTable(ws, more) as object), colSpan: 3 } as TableCell, '', '']);
       tall = 40 + Math.ceil(facts.length / 3) * 24 + (two ? half : checks.length) * 13 + rightLines(ws, 780) * 10 + stripLines * 10 + links.length * 10;
     } else if (rest.length >= 6 && rest.every((x) => x.text.length <= 110 && !x.changes.length)) {
       // Many short facts (a machine accepted, a label read): three across, the checks under them, so the card stays whole.
-      rows.push([{ colSpan: 3, stack: [factGrid(rest.map((x) => [labelText(x.label, x.cpp, { color: C.grey }), valueCell(x, notes, unitOf(v))]), 3, 88), ...noteList(notes, xs)] } as TableCell, '', '']);
+      rows.push([{ colSpan: 3, stack: [factGrid(rest.map((x) => [labelText(x.label, x.cpp, { color: C.grey }), valueCell(x, notes, unitOf(v))]), 3, 100), ...noteList(notes, xs)] } as TableCell, '', '']);
       rows.push([{ ...(calcTable(ws, more) as object), colSpan: 3 } as TableCell, '', '']);
-      const lines = (x: Shown) => Math.max(linesIn(x.cpp ? `${x.label} CPP` : x.label, 84, 7.5), linesIn(x.text, 160, 7.5) + (x.note && !notes.includes(x.note) ? linesIn(x.note, 160, 6.5) : 0));
+      const lines = (x: Shown) => Math.max(linesIn(x.cpp ? `${x.label} CPP` : x.label, 84, F.base), linesIn(x.text, 160, F.base) + (x.note && !notes.includes(x.note) ? linesIn(x.note, 160, F.note) : 0));
       let under = 0; for (let i = 0; i < rest.length; i += 3) under += Math.max(...rest.slice(i, i + 3).map(lines)) * 10 + 5;
-      tall = 30 + under + notes.reduce((n, x) => n + linesIn(x, 780, 6.5), 0) * 9 + rightLines(ws, 780) * 10 + stripLines * 10 + links.length * 10;
+      tall = 30 + under + notes.reduce((n, x) => n + linesIn(x, 780, F.note), 0) * 9 + rightLines(ws, 780) * 10 + stripLines * 10 + links.length * 10;
     } else {
-      rows.push([rest.length ? { stack: [{ table: { widths: [128, '*'], body: rest.map((x) => [labelText(x.label, x.cpp, { color: C.grey }), valueCell(x, notes, unitOf(v))] as TableCell[]) }, layout: grid } as Content, ...noteList(notes, xs)] } as TableCell : grey(ended || v.state === 'not_applicable' ? 'Nothing recorded.' : 'Nothing recorded so far.') as TableCell,
+      rows.push([rest.length ? { stack: [{ table: { dontBreakRows: true, widths: [140, '*'], body: rest.map((x) => [labelText(x.label, x.cpp, { color: C.grey }), valueCell(x, notes, unitOf(v))].map((c) => ({ ...(c as object), ...(x.cpp ? { fillColor: C.cppTint } : {}) })) as TableCell[]) }, layout: grid } as Content, ...noteList(notes, xs)] } as TableCell : grey(ended || v.state === 'not_applicable' ? 'Nothing recorded.' : 'Nothing recorded so far.') as TableCell,
         { ...(calcTable(ws, more) as object), colSpan: 2 } as TableCell, '']);
       tall = height(leftLines(rest, notes, 330), rightLines(ws, 420) + links.length, stripLines);
     }
@@ -389,9 +397,9 @@ export function batchRecord(r: RecordInput, by: string, printedAt = new Date(), 
     // A step not begun is one line under its title.
     const begun = v.events.length || xs.length || checks.length;
     if (!begun) rows[rows.length - 1]![0] = grey(`${ended || v.state === 'not_applicable' ? 'Nothing recorded.' : 'Nothing recorded so far.'} No one has worked on this step.`, { italics: true }) as TableCell;
-    else rows.push([{ ...(line as object), colSpan: 3, fillColor: C.neutral } as TableCell, '', '']);
-    const fits = tall < 400;
-    return { tall, content: { stack: [anchor(stepAt(v.id)), { table: { headerRows: 1, keepWithHeaderRows: 1, widths: [350, '*', 84], body: [[titleCell(stepName(v), { colSpan: 2 }), '', statePill(v)], ...rows] }, layout: card } as Content], margin: [0, 0, 0, 7], ...(fits ? { unbreakable: true } : {}) } as Content };
+    else rows.push([{ ...(line as object), colSpan: 3, fillColor: C.sign } as TableCell, '', '']);
+    const fits = tall < 250 || (checks.length > 0 && tall < 470);
+    return { tall, whole: fits, content: { stack: [anchor(stepAt(v.id)), { table: { headerRows: 1, keepWithHeaderRows: 1, widths: [360, '*', 84], body: [[titleCell(v, stepName(v), { colSpan: 2 }), '', statePill(v)], ...rows] }, layout: card(stageColor(v.key.stage)) } as Content], margin: [0, 0, 0, 10], ...(fits ? { unbreakable: true } : {}) } as Content };
   };
 
   /** The rounds of one step side by side: what is the same in all of them once, what differs per round. */
@@ -440,7 +448,7 @@ export function batchRecord(r: RecordInput, by: string, printedAt = new Date(), 
         const same = alike(xs);
         const came = [...new Set(xs.flatMap((x) => (x?.note ? [x.note] : [])))].join(' · in a later round: ');
         rows.push(row(labelText(first.label, first.cpp, { color: C.grey }), same ? [valueCell({ ...first, note: came }, notes, unit)] : xs.map((x) => (x ? valueCell(x, notes, unit) : small('—'))), same));
-        tall += same ? 14 : Math.max(...xs.map((x) => (x ? linesIn(x.text, width, 7.5) + (x.note ? (notes.includes(x.note) ? 1 : linesIn(x.note, width, 6.5)) : 0) + x.changes.length * 4 : 1))) * 10 + 4;
+        tall += same ? 14 : Math.max(...xs.map((x) => (x ? linesIn(x.text, width, F.base) + (x.note ? (notes.includes(x.note) ? 1 : linesIn(x.note, width, F.note)) : 0) + x.changes.length * 4 : 1))) * 10 + 4;
       }
       const worked = part.map((v) => workedOf.get(v.id)!);
       for (const name of rowNames(worked)) {
@@ -450,20 +458,20 @@ export function batchRecord(r: RecordInput, by: string, printedAt = new Date(), 
         const oneLimit = limits.size === 1 ? [...limits][0]! : '';
         rows.push(row({ stack: [labelText(first.label, first.cpp, { bold: true }), ...(oneLimit ? [grey(`limit ${oneLimit}`)] : [])] }, ws.map((w): Content => (!w ? small('—') : w.error ? small(w.error, { color: C.red }) : { stack: [
           ...(w.result ? [small(w.result, { bold: true })] : []), ...(w.limit && !oneLimit ? [grey(`limit ${w.limit}`)] : []),
-          ...w.verdicts.map((x) => ({ ...(verdictText(x) as object), alignment: 'left' }) as Content), ...w.lines.map((l) => grey(l, { fontSize: 6 }))] }))));
-        tall += Math.max(...ws.map((w) => (w ? 1 + w.verdicts.length + w.lines.reduce((m, l) => m + linesIn(l, width, 6), 0) : 1))) * 8.5 + 5;
+          ...w.verdicts.map((x) => ({ ...(verdictText(x) as object), alignment: 'left' }) as Content), ...w.lines.map((l) => grey(l, { fontSize: 7 }))] }))));
+        tall += Math.max(...ws.map((w) => (w ? 1 + w.verdicts.length + w.lines.reduce((m, l) => m + linesIn(l, width, 7), 0) : 1))) * 8.5 + 5;
       }
       if (part.some((v) => v.inputChanged.length)) rows.push(row(small('Worked out again', { color: C.red }), part.map((v) => ({ stack: moreLines(v) }))));
-      rows.push(row(small('Who and when', { bold: true }), part.map((v) => ({ stack: signed(v).length ? signed(v) : [grey('not worked on')] }))).map((c) => (c && typeof c === 'object' ? { ...c, fillColor: C.neutral } : c) as TableCell));
+      rows.push(row(small('Who and when', { bold: true }), part.map((v) => ({ stack: signed(v).length ? signed(v) : [grey('not worked on')] }))).map((c) => (c && typeof c === 'object' ? { ...c, fillColor: C.sign } : c) as TableCell));
       tall += Math.max(...part.map((v) => v.events.filter((e) => e.kind !== 'value').length)) * 26 + 40;
       const more = at > 0 ? ' (continued)' : '';
       out.push({ table: { headerRows: 2, keepWithHeaderRows: 1, dontBreakRows: true, widths, body: [
-        [titleCell(`${nameOf(last, false)} · ${vs.length} rounds${more}`, { colSpan: across + 1 }), ...Array.from({ length: across }, () => ''), statePill(last)],
+        [titleCell(last, `${nameOf(last, false)} · ${vs.length} rounds${more}`, { colSpan: across + 1 }), ...Array.from({ length: across }, () => ''), statePill(last)],
         physical(th('Recorded values and checks', { fillColor: C.neutral }), [...part.map((v) => ({ span: 1, c: th(`Round ${v.key.round}${bad(v) ? ' · OUT OF LIMITS' : v.state !== last.state ? ` · ${stateWords(v).toLowerCase()}` : ''}`, { fillColor: bad(v) ? C.failTint : C.neutral, ...(bad(v) ? { color: C.red } : {}) }) })), ...blank]),
-        ...rows] }, layout: matrix, margin: [0, 0, 0, 3] } as Content);
+        ...rows] }, layout: matrix(stageColor(last.key.stage)), margin: [0, 0, 0, 3] } as Content);
     }
     const links = annexLinks(vs.map((v) => v.id));
-    return { tall, content: { stack: [...vs.map((v) => anchor(stepAt(v.id))), ...out, ...noteList(notes, values.flat()), ...links], margin: [0, 0, 0, 7], ...(tall < 400 ? { unbreakable: true } : {}) } as Content };
+    return { tall, whole: tall < 300, content: { stack: [...vs.map((v) => anchor(stepAt(v.id))), ...out, ...noteList(notes, values.flat()), ...links], margin: [0, 0, 0, 10], ...(tall < 300 ? { unbreakable: true } : {}) } as Content };
   };
 
   doc.stages.forEach((s, si) => {
@@ -471,8 +479,8 @@ export function batchRecord(r: RecordInput, by: string, printedAt = new Date(), 
     const about = [s.kind === 'preparation' ? 'Preparation' : s.kind === 'sub-batch' ? `${s.count} sub-batches` : 'Stage', s.role, s.roomTypes.length ? `rooms: ${s.roomTypes.join(', ')}` : '', ...yieldsOf(si)].filter(Boolean).join(' · ');
     const out = count(mine, 'fail');
     const head: Content[] = [anchor(stageAt(si)),
-      { table: { widths: ['*', 'auto'], body: [[{ text: runs(`Stage ${si + 1}: ${s.name}`), bold: true, fontSize: 12.5, color: '#ffffff', fillColor: C.brand, margin: [6, 3, 0, 4] },
-        { text: runs(`${count(mine, 'pass')} checks in limits${out ? ` · ${out} OUT OF LIMITS` : ''}`), bold: true, fontSize: 8, color: '#ffffff', fillColor: C.brand, margin: [6, 6, 6, 0] }]] }, layout: bare, margin: [0, 8, 0, 3] } as Content,
+      { table: { widths: ['*', 'auto'], body: [[{ text: runs(`Stage ${si + 1}: ${s.name}`), bold: true, fontSize: 16, color: '#ffffff', fillColor: stageColor(si), margin: [8, 5, 0, 6] },
+        { text: runs(`${count(mine, 'pass')} checks in limits${out ? ` · ${out} OUT OF LIMITS` : ''}`), bold: true, fontSize: 9.5, color: '#ffffff', fillColor: out ? C.red : stageColor(si), margin: [8, 10, 8, 0] }]] }, layout: bare, margin: [0, 8, 0, 3] } as Content,
       small(about, { margin: [0, 0, 0, 2] }),
       // Owner 30 Nov 2026: each room the stage used, with its own line clearance (a room used without one in red).
       ...rooms.filter((y) => y.stage === si).map((x) => small(`Line clearance per room${s.kind === 'sub-batch' ? ` (sub-batch ${x.sub})` : ''}: ${[...x.cleared, ...x.notCleared].join(' · ')}`, { margin: [0, 0, 0, 2], ...(x.notCleared.length ? { color: C.red } : {}) })),
@@ -488,7 +496,7 @@ export function batchRecord(r: RecordInput, by: string, printedAt = new Date(), 
     // The stage's band keeps with its first step.
     const first = parts.shift();
     const stage: Content[] = !first ? [{ stack: [...head, { text: 'No steps.', italics: true, fontSize: 8 }], unbreakable: true }]
-      : first.tall < 400 ? [{ stack: [...head, { ...(first.content as object), unbreakable: undefined } as unknown as Content], unbreakable: true }] : [{ stack: head, unbreakable: true }, first.content];
+      : first.whole ? [{ stack: [...head, { ...(first.content as object), unbreakable: undefined } as unknown as Content], unbreakable: true }] : [{ stack: head, unbreakable: true }, first.content];
     add(`Stage ${si + 1}: ${s.name}`, stageAt(si), [...stage, ...parts.map((p) => p.content)]);
   });
 
@@ -539,14 +547,25 @@ export function batchRecord(r: RecordInput, by: string, printedAt = new Date(), 
   const perColumn = Math.ceil(toc.length / 3);
   const column = (k: number): Content => ({ table: { widths: ['*', 32], body: toc.slice(k * perColumn, (k + 1) * perColumn).map(([t, id]) => [linked(t, id), pageOf(id)] as TableCell[]).concat(toc.length <= k * perColumn ? [['', '']] : []) }, layout: grid }) as Content;
   content.push({ stack: [{ text: 'Contents', bold: true, fontSize: 12, color: C.brand, margin: [0, 10, 0, 4] }, { table: { widths: ['*', '*', '*'], body: [[column(0), column(1), column(2)]] }, layout: bare },
-    { margin: [0, 8, 0, 0], table: { widths: ['auto', 'auto', 'auto', 'auto', 'auto', 'auto', 'auto', '*'], body: [[small('Colours:', { bold: true }), pill('PASS', C.pass), small('in limits'), pill('FAIL', C.red), small('out of limits'), pill('not reached', C.slate), small('a round that went on to the next one'),
-      { text: [...(cpps.length ? [CPP_RUN, { text: '  critical process parameter     ' }] : []), { text: 'CHANGED', bold: true, color: C.red }, { text: '  a corrected value     ' }, { text: 'this colour', color: C.brand }, { text: '  a link inside this file' }], fontSize: 7.5 }]] }, layout: { ...bare, paddingLeft: () => 4, paddingRight: () => 4, paddingTop: () => 1.5, paddingBottom: () => 1.5 } }], unbreakable: true } as unknown as Content);
+    { margin: [0, 8, 0, 0], table: { widths: ['*'], body: [[{ fillColor: C.neutral, margin: [4, 3, 4, 3], fontSize: F.sign, text: [{ text: 'How to read the colours:   ', bold: true },
+      { text: '\u00a0PASS\u00a0', bold: true, color: '#ffffff', background: C.pass }, { text: ' in limits     ' }, { text: '\u00a0FAIL\u00a0', bold: true, color: '#ffffff', background: C.red }, { text: ' out of limits     ' },
+      ...(cpps.length ? [CPP_RUN, { text: ' critical process parameter, on amber     ' }] : []), { text: 'lot or batch', bold: true, color: C.lot }, { text: '     ' }, { text: 'room or machine', bold: true, color: C.place }, { text: '     ' },
+      { text: '\u00a0CHANGED\u00a0', bold: true, color: C.red, background: '#ffe58a' }, { text: ' a corrected value, the original struck through, with the reason     ' }, { text: 'this colour', bold: true, color: C.brand }, { text: ' a link inside this file' }] }]] }, layout: bare }], unbreakable: true } as unknown as Content);
   content.push({ ...(anchor('record-start') as object), pageBreak: 'before' } as Content, ...body, ...pages);
 
   return { contents: toc.map(([title, id]) => ({ title, id })), def: pageFrame(`${doc.pack ? 'TrueBatch Injectables Packing' : 'TrueBatch Injectables'} · ${record} ${r.batch.batchNo} · ${h.productCode} ${h.productName}`, by, content, printedAt, demo) };
 }
 
-const verdictText = (x: Verdict): Content => (x.kind === 'wait' ? { text: x.text, fontSize: 6, bold: true, color: C.slate, alignment: 'center' } : chip(x.text, VERDICT_FILL[x.kind]));
+/** What kind of step it is, for the line over its title. */
+const STEP_KIND: Record<string, string> = { 'sensor-challenge': 'SENSOR AND ALARM TEST', 'recipe-select': 'RECIPE', 'machine-acceptance': 'MACHINE ACCEPTED', 'pack-machine-acceptance': 'MACHINE ACCEPTED', 'batch-at-line': 'SCAN AT THE LINE', 'material-at-line': 'SCAN AT THE LINE',
+  'pack-batch-at-line': 'SCAN AT THE LINE', 'pack-material-at-line': 'SCAN AT THE LINE', 'in-process-check': 'IN-PROCESS CHECK', 'lab-tests': 'QC', 'pack-material-issue': 'MATERIAL ISSUE', 'printed-reconciliation': 'RECONCILIATION' };
+function stepKind(b: Block | undefined): string | undefined {
+  if (!b) return undefined;
+  const by = STEP_KIND[b.id] ?? (b.gmp === 'line-clearance' || /clearance/.test(b.id) ? 'LINE CLEARANCE' : b.gmp === 'weighing' ? 'WEIGHING' : b.gmp === 'yield' ? 'YIELD' : undefined);
+  return by ?? (b.calcs.some((c) => c.cpp) ? 'CRITICAL PROCESS STEP' : 'PROCESS STEP');
+}
+
+const verdictText = (x: Verdict): Content => (x.kind === 'wait' ? { text: x.text, fontSize: 7, bold: true, color: C.slate, alignment: 'center' } : chip(x.text, VERDICT_FILL[x.kind]));
 const verdictCell = (w: Worked): TableCell => (w.verdicts.length ? { stack: w.verdicts.map(verdictText) } : small('—', { alignment: 'center', color: C.grey })) as TableCell;
 /** What a check of a list must answer (its C4 calculation), "yes" when no calculation says. */
 function expectedOf(block: Block, name: string): string {
@@ -555,13 +574,24 @@ function expectedOf(block: Block, name: string): string {
   return typeof want?.[0] === 'string' && !want[0].startsWith('$') ? want[0] : 'yes';
 }
 
+/** What a value is, for its colour: a lot or batch, a room or machine, an answer as it should be or not. */
+function kindOf(block: Block, name: string, v: Value | undefined): Pick<Shown, 'is'> {
+  const f = block.fields.find((x) => x.name === name);
+  if (v !== undefined && isItem(v)) return { is: 'place' };
+  if (f?.kind === 'lot' || f?.kind === 'bulk' || /^(lots?|bulk|foundLot|foundBatch|foundBulk|reportNo|printedBatch)$/.test(name)) return { is: 'lot' };
+  // "Filling finished: no" in a round that another follows is no fault: only the answers a check waits for at once.
+  if (f?.kind === 'yes-no' && typeof v === 'string' && block.stop === undefined) return { is: v === expectedOf(block, name) ? 'yes' : 'no' };
+  return {};
+}
+const VALUE_COLOR = { lot: C.lot, place: C.place, yes: C.pass, no: C.red } as const;
+
 /** The recorded values; a corrected value keeps its original, the reason, the person and the time. */
 function valuesOf(block: Block, v: StepView, stockUnit: string | undefined, remark: (text: string) => string): Shown[] {
   // Label answers typed while a link was off stay in the record when the link gives the value again.
   const names = new Set([...block.fields, ...handFields(block.fields, v.source)].map((f) => f.name).concat(Object.keys(v.values), v.replaced.map((x) => x.field)));
   return [...names].filter((name) => v.values[name] !== undefined || v.replaced.some((x) => x.field === name)).map((name) => ({
     name, label: fieldLabel(block.fields, name), cpp: block.fields.find((f) => f.name === name)?.cpp === true, text: valueText(v.values[name], stockUnit),
-    note: name in CERTIFICATE ? certificateText(v.source[name]) : sourceText(v.source[name], remark), hand: isHand(v.source[name]), changes: v.replaced.filter((x) => x.field === name),
+    note: name in CERTIFICATE ? certificateText(v.source[name]) : sourceText(v.source[name], remark), hand: isHand(v.source[name]), changes: v.replaced.filter((x) => x.field === name), ...kindOf(block, name, v.values[name]),
   }));
 }
 

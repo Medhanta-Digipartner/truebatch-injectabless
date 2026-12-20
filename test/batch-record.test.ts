@@ -109,9 +109,9 @@ describe('the batch record PDF, laid out for an audit', () => {
 
   it('attached reports: listed in front, linked from their steps and back, each on its own page; none, and nothing of it shows', () => {
     const plain = pdf(input());
-    for (const t of ['Reports attached', 'ANNEX', 'Report: ']) expect(plain).not.toContain(t);
+    for (const t of ['Reports attached', 'ANNEX', 'Reports: ']) expect(plain).not.toContain(t);
     const text = pdf(input(annexes));
-    for (const t of ['Reports attached', 'ANNEX 1 of 3', 'ANNEX 3 of 3', 'Report: In-process report IPR2600001', '"link":"https://lims.example/reports/1"', 'QLIMS did not answer.', 'Lower limit 95', 'Upper limit 110']) expect(text).toContain(t);
+    for (const t of ['Reports attached', 'ANNEX 1 of 3', 'ANNEX 3 of 3', 'In-process report IPR2600001', '"link":"https://lims.example/reports/1"', 'QLIMS did not answer.', 'Lower limit 95', 'Upper limit 110']) expect(text).toContain(t);
     // Every link lands on an id that is there, and no id is given twice (pdfmake refuses that).
     const ids = [...text.matchAll(/"id":"([^"]+)"/g)].map((m) => m[1]);
     expect(new Set(ids).size).toBe(ids.length);

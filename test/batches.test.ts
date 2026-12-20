@@ -309,8 +309,8 @@ describe('walking a stage', () => {
     const text = await recordText(id);
     expect(text).toMatch(/^TrueBatch Injectables · Batch record TI\d{6} · PRD-001 Examplol 100 mg film-coated tablets/);
     expect(text).toContain('Status | In production');
-    expect(text).toContain('Changed values | marked CHANGED');
-    expect(text).toContain('Tare weight | 0.849 kg  CHANGED');
+    expect(text).toContain('a corrected value, the original struck through, with the reason');
+    expect(text).toMatch(/Tare weight \| 0.849 kg\s+CHANGED/);
     expect(text).toMatch(/was ~0\.850 kg~ · reason: Tare misread · ASHA, \d+ \w+ 2026, \d\d:\d\d IST/);
     // A figure leads, its worked line follows (Tablets 17 Nov 2026 run, F30): one verdict, on its own line.
     expect(text).toContain('Net weight | 10.151 kg |  | —\n11.000 kg − 0.849 kg = 10.151 kg');
@@ -387,7 +387,7 @@ describe('a value recorded out of limits changes only with a reason, and the fir
     const r = (await as('meera', 'GET', `/api/batches/${id}/review`)).json() as { corrections: unknown[] };
     expect(r.corrections).toEqual([expect.objectContaining({ step: '0.1.0.1', field: 'gross', reason: 'Gross read from the wrong balance display', personName: 'ASHA', outOfLimits: [expect.stringMatching(/OUT OF LIMITS/)] })]);
     const text = await recordText(id);
-    expect(text).toContain('Gross weight | 1.351 kg  CHANGED');
+    expect(text).toMatch(/Gross weight \| 1\.351 kg\s+CHANGED/);
     expect(text).toMatch(/was ~1\.500 kg~ · OUT OF LIMITS then \(.*\), changed before signing · reason: Gross read from the wrong balance display · ASHA/);
   });
 
