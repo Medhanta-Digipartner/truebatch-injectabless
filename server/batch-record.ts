@@ -69,7 +69,11 @@ const stateFill = (state: string, ended: boolean) => (state === 'checked' || sta
 const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const ROUNDS_ACROSS = 5;
 
-export function batchRecordDoc(r: RecordInput, by: string, printedAt = new Date(), demo = false): TDocumentDefinitions {
+/** A section of the record: its title and the id its first page carries. */
+export interface RecordSection { title: string; id: string }
+export const batchRecordDoc = (r: RecordInput, by: string, printedAt = new Date(), demo = false): TDocumentDefinitions => batchRecord(r, by, printedAt, demo).def;
+/** The record and its contents, so a complete record (server/full-record.ts) can list them in one index. */
+export function batchRecord(r: RecordInput, by: string, printedAt = new Date(), demo = false): { def: TDocumentDefinitions; contents: RecordSection[] } {
   const { doc, events, batchEvents, now } = r;
   const h = doc.header;
   const view = batchView(doc, events, batchEvents, now, r.deviationsRead);
@@ -498,7 +502,8 @@ export function batchRecordDoc(r: RecordInput, by: string, printedAt = new Date(
   add('Deviation notes', 'deviations', section('Deviation notes', 'deviations', [80, 170, '*', 110, 170], ['Deviation', 'Step', 'Note', 'Written', 'Status'], events.filter((e) => e.kind === 'note').map((e) => {
     const d = devOf(e);
     const closed = d?.closed && batchEvents.find((b) => b.id === d.closed!.id);
-    return [small(d ? deviationNumber(d) : '—', { bold: true }), stepLink(`${e.stage}.${e.sub}.${e.step}.${e.round}`), small(e.payload.text ?? ''), small(`${who(e.person)}, ${plant(e.at)}`),
+    const report = d && annexes.find((a) => a.kind === 'deviation' && a.reference === d.reference);
+    return [report ? linked(deviationNumber(d), report.id, { bold: true }) : small(d ? deviationNumber(d) : '—', { bold: true }), stepLink(`${e.stage}.${e.sub}.${e.step}.${e.round}`), small(e.payload.text ?? ''), small(`${who(e.person)}, ${plant(e.at)}`),
       small(!d ? excText(e) || 'note (no deviation number)' : d.status ? `${d.open ? 'OPEN: ' : ''}${deviationStatusWords(d.status)} in the DIVE system${d.closedAt ? `, ${plant(d.closedAt)}` : ''}` : d.open ? 'OPEN' : `closed by ${closed?.personName ?? ''}, ${plant(closed?.at)}: ${closed?.payload.reason ?? ''}`, d?.open || excs.some((x) => x.note === e.id && x.decision !== 'closed') ? { color: C.red } : {})];
   })));
 
@@ -538,7 +543,7 @@ export function batchRecordDoc(r: RecordInput, by: string, printedAt = new Date(
       { text: [...(cpps.length ? [CPP_RUN, { text: '  critical process parameter     ' }] : []), { text: 'CHANGED', bold: true, color: C.red }, { text: '  a corrected value     ' }, { text: 'this colour', color: C.brand }, { text: '  a link inside this file' }], fontSize: 7.5 }]] }, layout: { ...bare, paddingLeft: () => 4, paddingRight: () => 4, paddingTop: () => 1.5, paddingBottom: () => 1.5 } }], unbreakable: true } as unknown as Content);
   content.push({ ...(anchor('record-start') as object), pageBreak: 'before' } as Content, ...body, ...pages);
 
-  return pageFrame(`${doc.pack ? 'TrueBatch Injectables Packing' : 'TrueBatch Injectables'} · ${record} ${r.batch.batchNo} · ${h.productCode} ${h.productName}`, by, content, printedAt, demo);
+  return { contents: toc.map(([title, id]) => ({ title, id })), def: pageFrame(`${doc.pack ? 'TrueBatch Injectables Packing' : 'TrueBatch Injectables'} · ${record} ${r.batch.batchNo} · ${h.productCode} ${h.productName}`, by, content, printedAt, demo) };
 }
 
 const verdictText = (x: Verdict): Content => (x.kind === 'wait' ? { text: x.text, fontSize: 6, bold: true, color: C.slate, alignment: 'center' } : chip(x.text, VERDICT_FILL[x.kind]));

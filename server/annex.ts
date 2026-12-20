@@ -8,7 +8,7 @@ export interface AnnexChart { title: string; unit: string; points: { at: string;
 /** verdict colours the row: pass green, fail red, none plain. */
 export interface AnnexRow { cells: string[]; verdict?: 'pass' | 'fail' }
 export interface AnnexTable { title?: string; head: string[]; /** pdfmake column widths; none: equal. */ widths?: (number | string)[]; rows: AnnexRow[]; empty?: string }
-export type AnnexKind = 'dispensing' | 'equipment' | 'in-process' | 'environment' | 'machine' | 'release' | 'filled-units' | 'materials';
+export type AnnexKind = 'dispensing' | 'equipment' | 'in-process' | 'environment' | 'machine' | 'release' | 'filled-units' | 'materials' | 'deviation';
 export interface Annex {
   /** A stable id, used as the link destination inside the PDF ("annex-in-process-IPR2600061"). */
   id: string;

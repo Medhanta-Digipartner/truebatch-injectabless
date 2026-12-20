@@ -1,3 +1,6 @@
+import { PDFDocument } from 'pdf-lib';
+import { batchAnnexes } from '../server/annexes.js';
+import { pageFrame, render } from '../server/pdf.js';
 import { plantDate } from '../shared/plant-time.js';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -100,7 +103,7 @@ describe('TrueBatch Injectables Packing: its own product on the platform', () =>
     expect(Object.fromEntries(m.permissions.map((p) => [p.code, p.label]))).toEqual(PACKING.permissions);
     expect([m.product, m.database]).toEqual(['truebatch_injectables_packing', 'truebatch_injectables_packing']);
     for (const p of m.permissions) expect(p.code).toMatch(/^truebatch_injectables_packing(\.[a-z0-9_]+)+$/);
-    expect(m.reads.truebatch_injectables).toEqual(['batch_fact_v1']);
+    expect(m.reads.truebatch_injectables).toEqual(['batch_fact_v1', 'batch_record_v1']);
     expect(m.publishes).toEqual(['packing_batch_v1', 'equipment_use_v1', 'material_use_v1', 'deviation_note_v1', 'lab_request_v1', 'master_lab_field_v1', 'pack_v1', 'step_signature_v1', 'master_version_v1', 'printed_material_v1', 'line_check_v1', 'batch_certification_v1']);
   });
 
@@ -585,5 +588,52 @@ describe('release 1.28.44: the camera challenge in line_check_v1', () => {
     const f = findBlock({ id: 'vision-challenge', version: 1 })!.fields;
     expect(f.filter((x) => x.optional).map((x) => [x.name, x.kind, x.options])).toEqual([['device', 'choice', ['camera', 'code reader', 'label counter']],
       ['occasion', 'choice', ['start', 'every N packs', 'end', 'after a stop']]]);
+  });
+});
+
+describe('client review, 20 Dec 2026: the complete packing record', () => {
+  const pages = async (res: { rawPayload: Buffer }) => (await PDFDocument.load(res.rawPayload)).getPageCount();
+  const one = () => t.owner<{ id: number; batch_no: string }[]>`select b.id::int, b.batch_no from batches b join step_events e on e.batch_id = b.id where e.payload->'values'->>'bulk' = 'TI260001' order by b.id limit 1`.then((r) => r[0]!);
+
+  it('TI-P10 the packing record carries the whole batch record of the filled units; one not there yet is said', async () => {
+    const { id } = await one();
+    const pdf = async () => { const r = await as('qa1', 'GET', `/api/batches/${id}/pdf`); expect(r.statusCode, r.body.slice(0, 300)).toBe(200); return r; };
+    const without = await pages(await pdf()); // no view yet: the index says the batch record is not attached
+    const batch = await render(pageFrame('Batch record TI260001', 'QA', [{ text: 'Stage 1', id: 's1' }, { text: 'Stage 2', id: 's2', pageBreak: 'before' }]));
+    await t.owner.unsafe(`create table ${TB}.batch_record_v1 (batch_number text, made_at timestamptz default now(), contents jsonb, pdf bytea); grant select on ${TB}.batch_record_v1 to ${PACKING_APP_ROLE}`);
+    await t.owner`insert into ${t.owner(`${TB}.batch_record_v1`)} (batch_number, contents, pdf) values ('TI260001', ${t.owner.json([{ title: 'Stage 1', id: 's1' }, { title: 'Stage 2', id: 's2' }])}, ${batch})`;
+    const res = await pdf();
+    expect(res.headers['content-disposition']).toMatch(/^attachment; filename="packing-record-TIP\d{6}\.pdf"$/);
+    expect(await pages(res)).toBe(without + 2);
+  });
+
+  it('TI-P11 every deviation of the batch is attached with its investigation, its CAPAs and who signed', async () => {
+    const { id, batch_no: no } = await one();
+    await t.owner.unsafe(`
+      create table ${TB}.deviation_detail_v1 (number text, status text, title text, classification text, event_at timestamptz, raised_by text, raised_at timestamptz, investigator text, root_cause text, root_cause_category text, five_whys text, batch_disposition text, closed_by text, closed_at timestamptz);
+      create table ${TB}.capa_v1 (number text, status text, description text, due_date date, deviation_number text, closed_at timestamptz);
+      grant select on ${TB}.deviation_detail_v1, ${TB}.capa_v1 to ${PACKING_APP_ROLE};
+      insert into ${TB}.deviation_v1 (number, status, batch, batch_norm, title) values ('DEV-2026-0090', 'closed', '${no}', '${no.toLowerCase()}', 'Label roll changed late');
+      insert into ${TB}.deviation_detail_v1 values ('DEV-2026-0090', 'closed', 'Label roll changed late', 'minor', '2026-11-10 05:00+00', 'OP ONE', '2026-11-10 06:00+00', 'QA ONE', 'No low-roll alarm', 'machine', 'Why 1 / Why 2', 'Batch released', 'QA ONE', '2026-11-12 06:00+00');
+      insert into ${TB}.capa_v1 values ('CAPA-1', 'closed', 'Fit a low-roll alarm', '2026-11-20', 'DEV-2026-0090', '2026-11-18 06:00+00'), ('CAPA-2', 'open', 'Sent to ASSURE', null, 'DEV-2026-0090', null);`);
+    const qms = t.app.links.qms;
+    Object.assign(t.app.links, { qms: { ...qms, capas: async () => ({ state: 'ok', value: [{ capa_number: 'QCAPA-1', deviation_number: 'DEV-2026-0090', dev_capa_number: 'CAPA-2', title: 'Low-roll alarm on every line', status: 'in_progress', status_text: 'Being implemented', effective: null,
+      corrective_actions: [{ action: 'none' }], preventive_actions: [{ action: 'Fit the alarm', owner: 'ENG ONE', due: '2026-12-20' }] }] }) } });
+    try {
+      const a = (await batchAnnexes(t.app, (await loadBatch(t.sql, id))!)).find((x) => x.kind === 'deviation')!;
+      expect(a).toMatchObject({ reference: 'DEV-2026-0090', source: 'DIVE' });
+      expect(a.verdict).toBeUndefined();
+      const [investigation, capa, signed] = a.tables.map((x) => x.rows.map((r) => r.cells));
+      expect(investigation).toEqual([['Why it happened', 'Why 1\nWhy 2'], ['Root cause', 'No low-roll alarm Category: machine.'], ['Decision on the batch', 'Batch released']]);
+      // CAPA-2 went to ASSURE: it is shown once, as ASSURE has it.
+      expect(capa!.map((c) => c.slice(0, 2))).toEqual([['QCAPA-1', 'ASSURE'], ['CAPA-1', 'DIVE']]);
+      expect(capa![0]).toEqual(['QCAPA-1', 'ASSURE', 'Low-roll alarm on every line', '—', 'Fit the alarm (ENG ONE, due 20 Dec 2026)', '—', '—', 'Being implemented', 'Not checked yet']);
+      expect(signed!.map((c) => c.slice(0, 2))).toEqual([['Raised', 'OP ONE'], ['Closed', 'QA ONE']]);
+      const p = await as('qa1', 'GET', `/api/batches/${id}/reports/${a.id}/pdf`);
+      expect([p.statusCode, p.headers['content-type']]).toEqual([200, 'application/pdf']);
+    } finally {
+      Object.assign(t.app.links, { qms });
+      await t.owner.unsafe(`delete from ${TB}.deviation_v1 where number = 'DEV-2026-0090'`);
+    }
   });
 });

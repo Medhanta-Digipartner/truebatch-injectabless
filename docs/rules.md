@@ -69,6 +69,8 @@ through the same engine and routes.
 | TI-P7 | One active packing order per line; the line is named on the record, with the product and batch | US 211.130(a); EU C5 5.49, 5.51; IN SCHM 18.5.1, 18.5.3 | `test/packing-api.test.ts` |
 | TI-P8 | The expiry is worked out from the approved shelf life and the date of manufacture of the filled units, never typed | US 211.137; EU C4 4.16; IN SCHM 17.3.1.2 | `test/packing.test.ts`, `test/links.test.ts` (`batch_fact_v1.manufactured_on`: the date the first step started), `test/packing-api.test.ts` (read from it; a typed date in the future refused) |
 | TI-P9 | Label data per destination (India domestic: dates and MRP); the coding check compares the printed data with the batch record | IN SCHM 17.3.1.2; US 211.137 (expiry) | `test/packing.test.ts` |
+| TI-P10 | The packing record download carries the whole batch record of the filled units, with one index; the copy of a released batch record is never changed | EU C4 4.21; US 211.188 | `test/full-record.test.ts`, `test/packing-api.test.ts`, `test/batches.test.ts` |
+| TI-P11 | Every deviation of the batch is attached to the record with its investigation, decision, CAPAs and signatures | EU C4 4.20(k), 4.21(k); US 211.192 | `test/packing-api.test.ts` |
 
 ## Notes: safety rules built into the calculation templates
 

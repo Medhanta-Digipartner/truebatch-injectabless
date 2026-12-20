@@ -14,6 +14,7 @@ import { masterVersion } from './masters.js';
 import { batchRecordDoc, type RecordInput, type Signature } from '../batch-record.js';
 import type { DeviationRead } from '../links.js';
 import { render, sendPdf } from '../pdf.js';
+import { recordPdf } from '../record-copy.js';
 import { handPlace, readScan } from '../scan.js';
 import { annexDoc, batchAnnexes } from '../annexes.js';
 import { batchLabelsDoc } from '../labels.js';
@@ -1019,14 +1020,14 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
     return { link: r.state, batches: batches.filter((b) => b.left !== '0') };
   });
 
-  // TI-22: the batch record as a PDF: a complete copy with its values, calculations, changes, notes and signatures.
+  // TI-22: the batch record as a PDF: a complete copy with its values, calculations, changes, notes and signatures. A
+  // packing record carries the whole batch record of the filled units, with one index (client review, 20 Dec 2026).
   app.get<{ Params: { id: string } }>('/api/batches/:id/pdf', anyUser, async (req, reply) => {
     const id = parseId(req.params.id);
     const l = id === null ? null : await loadBatch(sql, id);
     if (!l) return reply.code(404).send({ error: 'not_found' });
-    const [input, devs, annexes] = await Promise.all([recordInput(sql, l, app.master), deviationsRead(app, l), batchAnnexes(app, l)]);
-    const def = batchRecordDoc({ ...input, deviationsRead: devs.read, annexes }, req.user!.fullName, new Date(), app.demo);
-    return sendPdf(reply, `${l.doc.pack ? 'packing' : 'batch'}-record-${l.batch.batchNo}`, await render(def));
+    const { name, pdf } = await recordPdf(app, sql, l, req.user!.fullName);
+    return sendPdf(reply, name, Buffer.from(pdf));
   });
 
   // The reports of the other products attached to the record (client review, 19 Dec 2026): the list, and each as its own PDF.

@@ -5,6 +5,7 @@ import { connect } from './db.js';
 import { oidcSignOn } from './signon.js';
 import { sqlMaster } from './master.js';
 import { scheduleLate } from './late.js';
+import { scheduleCopies } from './record-copy.js';
 import { links, TRUEBATCH_PRODUCTS } from './links.js';
 import { isDemo, isSimulated } from './demo.js';
 import type { Product } from './product.js';
@@ -31,10 +32,13 @@ export async function start(product: Product, webRoot?: string) {
   await app.listen({ port: config.PORT, host: config.HOST });
   // A hold time or periodic check that ran over is recorded once (server/late.ts).
   const stopLate = scheduleLate(sql, (msg) => app.log.info(msg), undefined, app);
+  // The record of a released batch is kept as a PDF for the packing record (server/record-copy.ts).
+  const stopCopies = product.id === 'truebatch_injectables' ? scheduleCopies(app, sql, (msg) => app.log.info(msg)) : () => {};
 
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, async () => {
       stopLate();
+      stopCopies();
       await app.close();
       await sql.end();
       await md.end();

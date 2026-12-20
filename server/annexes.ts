@@ -10,7 +10,8 @@ import { LOT_USABLE, type LeadEntry } from './links.js';
 import { batchEm } from './pull.js';
 import { pageFrame, plant } from './pdf.js';
 import { annexName, annexPage, small } from './record-layout.js';
-import type { LoadedBatch } from './routes/batches.js';
+import { DEVIATION_DONE, deviationStatusWords, filedKey } from '../shared/engine/release.js';
+import { deviationsRead, type LoadedBatch } from './routes/batches.js';
 
 // The reports of the other products attached to a batch record (client review, 19 Dec 2026): dispensing (MMS), cleaning,
 // sterilisation and calibration (LEAD), QC reports (QLIMS), environmental monitoring (QLIMS samples and the HVAC
@@ -112,7 +113,7 @@ async function equipment(app: FastifyInstance, l: LoadedBatch, steps: readonly L
 }
 
 /** Packing (20 Dec 2026): the batch of TrueBatch Injectables whose filled units are packed, as it was released. */
-const bulkNo = (l: LoadedBatch, steps: readonly Live[]) => { const b = l.doc.pack && steps.find((s) => s.id === '0.1.0.1')?.values.bulk; return typeof b === 'string' ? b : null; };
+export const bulkNo = (l: LoadedBatch, steps: readonly Live[] = live(l)) => { const b = l.doc.pack && steps.find((s) => s.id === '0.1.0.1')?.values.bulk; return typeof b === 'string' ? b : null; };
 async function filledUnits(app: FastifyInstance, l: LoadedBatch, steps: readonly Live[], asOf: string): Promise<Annex[]> {
   const no = bulkNo(l, steps);
   if (!no) return [];
@@ -248,14 +249,59 @@ async function machines(app: FastifyInstance, l: LoadedBatch, steps: readonly Li
   });
 }
 
+/**
+ * Every deviation of the batch, from DIVE, with its CAPAs from ASSURE and DIVE (client review, 20 Dec 2026): what happened,
+ * the investigation, the decision on the batch and who signed. The deviations are those the batch's notes name or were
+ * filed from, and those DIVE has on this batch number.
+ */
+async function deviations(app: FastifyInstance, l: LoadedBatch, asOf: string): Promise<Annex[]> {
+  const source = PROVIDER_NAME.deviations;
+  const notes = l.events.filter((e) => e.kind === 'note');
+  const [named, ofBatch] = await Promise.all([deviationsRead(app, l), app.links.deviations.byBatch(l.batch.batchNo)]);
+  if (ofBatch.state === 'absent') return [];
+  const numberOf = (e: (typeof notes)[number]) => e.payload.reference ?? (named.read?.get(filedKey(e.id)) as { number?: string } | undefined)?.number;
+  const numbers = [...new Set([...notes.flatMap((e) => numberOf(e) ?? []), ...(ofBatch.state === 'ok' ? ofBatch.value.map((d) => d.number) : [])])].sort();
+  const base = (n: string) => ({ id: `annex-deviation-${n}`, kind: 'deviation' as const, title: 'Deviation report', reference: n, source, url: app.suite('deviations'), asOf,
+    steps: [...new Set(notes.filter((e) => numberOf(e) === n).map((e) => `${e.stage}.${e.sub}.${e.step}.${e.round}`))] });
+  if (!numbers.length) return ofBatch.state === 'ok' ? [] : [down({ ...base('') , id: 'annex-deviations', title: 'Deviations of this batch', reference: undefined }, 'deviations')];
+  const [r, q] = await Promise.all([app.links.deviations.details(numbers), app.links.qms.capas(numbers)]);
+  if (r.state !== 'ok') return numbers.map((n) => down(base(n), 'deviations'));
+  const at = (x: string | null | undefined) => (x ? plant(new Date(x)) : '—');
+  const day = (x: string | null | undefined) => (x ? plantDate(x.slice(0, 10)) : '—');
+  return numbers.flatMap((n): Annex[] => {
+    const d = r.value.deviations.find((x) => x.number === n);
+    // Typed by hand and not known to DIVE: the note says so in the record; there is no report to attach.
+    if (!d) return [];
+    const text = (rows: [string, string | null | undefined][]): AnnexRow[] => rows.filter(([, v]) => v?.trim()).map(([k, v]) => ({ cells: [k, v!] }));
+    const others = d.other_batches?.length ? d.other_batches.join(', ') : d.no_other_batches_reason ? `None. ${d.no_other_batches_reason}` : null;
+    const actions = (xs: { action?: string | null; owner?: string | null; due?: string | null }[] | null | undefined) =>
+      (xs ?? []).filter((x) => x.action && x.action.trim().toLowerCase() !== 'none').map((x) => `${x.action}${[x.owner, x.due && `due ${day(x.due)}`].filter(Boolean).length ? ` (${[x.owner, x.due && `due ${day(x.due)}`].filter(Boolean).join(', ')})` : ''}`).join('\n') || '—';
+    const qms = q.state === 'ok' ? q.value.filter((c) => c.deviation_number === n) : [];
+    const capas: AnnexRow[] = [...qms.map((c) => ({ cells: [c.capa_number, PROVIDER_NAME.qms, c.title ?? '—', actions(c.corrective_actions), actions(c.preventive_actions), dash(c.owner_name), day(c.due_date), c.closed_at ? `Closed, ${at(c.closed_at)}` : c.status_text ?? words(c.status),
+      c.effective === true ? 'Effective' : c.effective === false ? 'Not effective' : c.effectiveness_result ?? 'Not checked yet'] })),
+    // A CAPA DIVE sent to ASSURE is shown once, as ASSURE has it.
+    ...r.value.capas.filter((c) => (c as { deviation_number?: string }).deviation_number === n && !qms.some((x) => x.dev_capa_number === c.number)).map((c) => ({ cells: [c.number, source, c.description ?? '—', '—', '—', '—', day(c.due_date), c.closed_at ? `Closed, ${at(c.closed_at)}` : words(c.status), c.effectiveness_result ?? '—'] }))];
+    const signed = ([['Raised', d.raised_by, d.raised_at], ['Classified', d.classified_by, d.classified_at], ['Investigation signed', d.investigation_signed_by, d.investigation_signed_at], ['Approved', d.approved_by, d.approved_at], ['Closed', d.closed_by, d.closed_at]] as const)
+      .filter(([, who]) => who).map(([k, who, t]) => ({ cells: [k, who!, at(t)] }));
+    const open = !DEVIATION_DONE.includes(d.status);
+    return [{ ...base(n), ...(open ? { verdict: 'fail' as const } : {}), facts: [['Deviation', d.title ?? n], ['Status', `${open ? 'OPEN: ' : ''}${deviationStatusWords(d.status)}`], ['Class', d.classification ? words(d.classification) : '—'], ['Happened on', at(d.event_at ?? d.opened_at)],
+      ...(d.equipment_code ? [['Machine or room', [d.equipment_code, d.equipment_name].filter(Boolean).join(' ')] as [string, string]] : []), ['Investigated by', dash(d.investigator)]],
+    tables: [{ title: 'Investigation and decision', head: ['Point', 'What DIVE has'], widths: [150, '*'], empty: 'Not investigated yet.', rows: text([['First impact assessment', d.initial_impact], ['Impact assessment', d.impact_assessment], ['Why it happened', d.five_whys?.replaceAll(' / ', '\n')],
+      ['Root cause', [d.root_cause, d.root_cause_category && `Category: ${d.root_cause_category}.`].filter(Boolean).join(' ')], ['Conclusion', d.conclusion], ['Other batches affected', others], ['Final impact on the batch', d.final_impact], ['Decision on the batch', d.batch_disposition], ['Closure summary', d.closure_summary]]) },
+    { title: 'Corrective and preventive actions (CAPA)', head: ['CAPA', 'In', 'What', 'Corrective actions', 'Preventive actions', 'Owner', 'Due', 'Status', 'Effectiveness'], widths: [72, 42, '*', 120, 120, 60, 55, 70, 62], rows: capas,
+      empty: q.state === 'down' && !capas.length ? `${PROVIDER_NAME.qms} did not answer: its CAPAs are not shown.` : d.no_capa_reason ? `No CAPA. Reason: ${d.no_capa_reason}` : 'No CAPA recorded.' },
+    { title: 'Signed by', head: ['Step', 'Person', 'When'], widths: [150, '*', 150], rows: signed, empty: 'Nothing signed yet.' }] }];
+  });
+}
+
 /** The reports attached to the batch's record, in the order the batch is made. */
 export async function batchAnnexes(app: FastifyInstance, l: LoadedBatch): Promise<Annex[]> {
   const steps = live(l);
   const asOf = l.now.toISOString();
   const bulk = bulkNo(l, steps);
-  const [a, b, c, d, e, f, g, h] = await Promise.all([dispensing(app, l, steps, asOf), equipment(app, l, steps, asOf), qc(app, l, steps, asOf), environment(app, l, steps, asOf), machines(app, l, steps, asOf),
-    filledUnits(app, l, steps, asOf), bulk ? qc(app, l, steps, asOf, bulk) : Promise.resolve([]), packMaterials(app, l, steps, asOf)]);
-  return [...f, ...g, ...h, ...a, ...b, ...c.filter((x) => x.kind === 'in-process'), ...d, ...e, ...c.filter((x) => x.kind !== 'in-process')];
+  const [a, b, c, d, e, f, g, h, dev] = await Promise.all([dispensing(app, l, steps, asOf), equipment(app, l, steps, asOf), qc(app, l, steps, asOf), environment(app, l, steps, asOf), machines(app, l, steps, asOf),
+    filledUnits(app, l, steps, asOf), bulk ? qc(app, l, steps, asOf, bulk) : Promise.resolve([]), packMaterials(app, l, steps, asOf), deviations(app, l, asOf)]);
+  return [...f, ...g, ...h, ...a, ...b, ...c.filter((x) => x.kind === 'in-process'), ...d, ...e, ...dev, ...c.filter((x) => x.kind !== 'in-process')];
 }
 
 /** One attached report as a PDF of its own: the same page as in the record. */

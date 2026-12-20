@@ -47,7 +47,20 @@ export function link(provider: Provider, q: Sql | null, schema = 'report'): Link
   };
 }
 
+/** Reads a view the provider may not publish yet (an older release, or one not granted): nothing then. */
+async function optional<T>(f: () => Promise<readonly T[]>): Promise<readonly T[]> {
+  try { return await f(); } catch (e) { if (['42P01', '3F000'].includes((e as { code?: string }).code ?? '')) return []; throw e; }
+}
+
 // ---- Deviations: report.deviation_v1 (published now).
+type Text = string | null | undefined;
+export interface DeviationDetail { number: string; status: string; title?: Text; classification?: Text; planned?: boolean | null; event_at?: Text; opened_at?: Text; raised_by?: Text; raised_at?: Text; classified_by?: Text; classified_at?: Text;
+  investigator?: Text; initial_impact?: Text; impact_assessment?: Text; five_whys?: Text; root_cause?: Text; root_cause_category?: Text; conclusion?: Text; final_impact?: Text; other_batches?: string[] | null; no_other_batches_reason?: Text;
+  batch_disposition?: Text; no_capa_reason?: Text; closure_summary?: Text; investigation_signed_by?: Text; investigation_signed_at?: Text; approved_by?: Text; approved_at?: Text; closed_by?: Text; closed_at?: Text; equipment_code?: Text; equipment_name?: Text }
+export interface DiveCapa { number: string; status: string; description?: Text; due_date?: Text; closed_at?: Text; closed_by?: Text; effectiveness_result?: Text }
+interface CapaAction { action?: Text; owner?: Text; due?: Text }
+export interface QmsCapa { capa_number: string; deviation_number: string; title?: Text; status_text?: Text; status: string; owner_name?: Text; due_date?: Text; closed_at?: Text; root_cause?: Text; corrective_actions?: CapaAction[] | null; preventive_actions?: CapaAction[] | null;
+  effectiveness_criteria?: Text; effectiveness_result?: Text; effective?: boolean | null; dev_capa_number?: Text }
 export interface DeviationRead { number: string; status: string; title: string | null; closedAt: string | null }
 type DevRow = { number: string; status: string; title: string | null; closed_at: string | null };
 const dev = (r: DevRow): DeviationRead => ({ number: r.number, status: r.status, title: r.title, closedAt: r.closed_at });
@@ -61,6 +74,12 @@ export const deviationsClient = (l: Link) => ({
     select distinct on (source_ref) source_ref, number, status, title, closed_at from (
       select to_jsonb(d) ->> 'source_ref' as source_ref, number, status, title, closed_at::text from ${v('deviation_v1')} d) x
     where source_ref = any(${refs}) order by source_ref, number`).map((r) => [r.source_ref, dev(r)]))),
+  // The whole of these deviations, for the report attached to the record (client review, 20 Dec 2026): what happened, the
+  // investigation, the decision and DIVE's own CAPAs. Empty from a DIVE without the views.
+  details: (numbers: string[]) => l.read(async (q, v) => ({
+    deviations: await optional(() => q<{ d: DeviationDetail }[]>`select to_jsonb(d) as d from ${v('deviation_detail_v1')} d where number = any(${numbers}) order by number`).then((r) => r.map((x) => x.d)),
+    capas: await optional(() => q<{ c: DiveCapa }[]>`select to_jsonb(c) as c from ${v('capa_v1')} c where deviation_number = any(${numbers}) order by number`).then((r) => r.map((x) => x.c)),
+  })),
   // The deviations that name the batch, matched as Deviations matches batches (its batch_norm).
   byBatch: (batchNo: string) => l.read(async (q, v) => (await q<DevRow[]>`
     select distinct on (number) number, status, title, closed_at::text from ${v('deviation_v1')}
@@ -86,6 +105,8 @@ export function namesProduct(c: ChangeRead, product: { productCode: string; prod
 /** Whether a change control's title names this product's code (a whole word). */
 export const titleNames = (c: ChangeRead, productCode: string) => !!productCode.trim() && word(productCode.trim()).test(c.title?.toLowerCase() ?? '');
 export const qmsClient = (l: Link) => ({
+  // The CAPAs ASSURE holds for these deviations (capa_v1), for the report attached to the record.
+  capas: (deviations: string[]) => l.read(async (q, v) => (await optional(() => q<{ c: QmsCapa }[]>`select to_jsonb(c) as c from ${v('capa_v1')} c where deviation_number = any(${deviations}) order by capa_number`)).map((x) => x.c)),
   change: (number: string) => l.read(async (q, v) => {
     const [r] = await q<CcRow[]>`select number, status, title, products, qa_approved_at::text from ${v('change_v1')} where number = ${number} limit 1`;
     return r ? cc(r) : null;
@@ -302,6 +323,12 @@ export const injectablesClient = (l: Link) => ({
   batch: (batchNo: string) => l.read(async (q, v) => {
     const [r] = await q<BulkRow[]>`select ${q.unsafe(BULK_COLS)} from ${v('batch_fact_v1')} f where batch_number = ${batchNo} limit 1`;
     return r ? bulkOf(r) : null;
+  }),
+  // The copy of the released batch's record (batch_record_v1), appended to the packing record; null: none made yet, or a
+  // TrueBatch Injectables from before the view.
+  record: (batchNo: string) => l.read(async (q, v) => {
+    const [r] = await optional(() => q<{ made_at: Date; contents: { title: string; id: string }[]; pdf: Uint8Array }[]>`select made_at, contents, pdf from ${v('batch_record_v1')} where batch_number = ${batchNo} limit 1`);
+    return r ? { madeAt: r.made_at, contents: r.contents, pdf: r.pdf } : null;
   }),
   // The released batches of a product, for a pick list.
   released: (productCode: string) => l.read(async (q, v) => (await q<BulkRow[]>`

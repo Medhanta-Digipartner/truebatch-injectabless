@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Content, TDocumentDefinitions } from 'pdfmake/interfaces.js';
 import { batchRecordDoc } from '../server/batch-record.js';
 import { recordLate } from '../server/late.js';
+import { copyRecords } from '../server/record-copy.js';
 import { loadBatch, recordInput } from '../server/routes/batches.js';
 import { call, freshApp, handLabels, login, proofFor, seedUser, type TestApp } from './helpers.js';
 import { small, tablet } from './engine-fixture.js';
@@ -498,6 +500,17 @@ describe('production approval, QC approval and QA release', () => {
     expect(r.signatures.map((x) => `${x.meaning} ${x.printedName}`)).toEqual(['issued ISSUER', 'performed ASHA', 'performed ASHA', 'verified RAVI', 'production_approved SAM', 'qc_approved QUINN', 'exception_closed DINA', 'released MEERA']);
   });
 
+  it('TI-P10 the record of a released batch is kept once and published for the packing record; a copy cannot be changed', async () => {
+    const no = (await t.owner<{ batch_no: string }[]>`select batch_no from batches where id = ${id}`)[0]!.batch_no;
+    expect(await copyRecords(t.app, t.sql, 50)).toContain(no);
+    expect(await copyRecords(t.app, t.sql, 50)).not.toContain(no);
+    const [c] = await t.owner.unsafe<{ contents: { title: string; id: string }[]; sha256: string; pdf: Buffer }[]>(`select contents, sha256, pdf from ${t.schema}_report.batch_record_v1 where batch_number = $1`, [no]);
+    expect(c!.contents.map((x) => x.title)).toEqual(expect.arrayContaining(['Signatures', 'Release decision']));
+    expect(createHash('sha256').update(c!.pdf).digest('hex')).toBe(c!.sha256);
+    expect(c!.pdf.subarray(0, 5).toString()).toBe('%PDF-');
+    await expect(t.owner`update record_copies set sha256 = 'x'`).rejects.toThrow();
+  });
+
   it('TI-22 the batch record PDF is produced, with the QC report, the release decision and every signature with its meaning', async () => {
     const res = await as('viewer', 'GET', `/api/batches/${id}/pdf`);
     expect(res.statusCode).toBe(200);
@@ -518,7 +531,7 @@ describe('production approval, QC approval and QA release', () => {
 
   it('TI-05 every step and batch action is in TrueBatch\'s own audit trail', async () => {
     const rows = await t.owner<{ action: string }[]>`select distinct action from audit_log where object_type = 'batch' and object_id = ${String(id)} order by action`;
-    expect(rows.map((r) => r.action)).toEqual(['batch.deviation_closed', 'batch.exception_closed', 'batch.issued', 'batch.production_approved', 'batch.qc_approved', 'batch.released', 'batch.stage_closed', 'signature.failed', 'signed.issued',
+    expect(rows.map((r) => r.action)).toEqual(['batch.deviation_closed', 'batch.exception_closed', 'batch.issued', 'batch.production_approved', 'batch.qc_approved', 'batch.record_copied', 'batch.released', 'batch.stage_closed', 'signature.failed', 'signed.issued',
       'step.checked', 'step.done', 'step.note', 'step.started', 'step.value']);
   });
 
