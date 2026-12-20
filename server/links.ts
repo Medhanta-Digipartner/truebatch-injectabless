@@ -127,16 +127,16 @@ export interface EquipmentStatus {
 }
 // One activity of LEAD, as it stands now: who did it, who checked (and released) it.
 export interface LeadEntry { id: string; code: string; masterId: string | null; type: string; subtype: string | null; start: string | null; end: string | null; batch: string | null; result: string | null;
-  performedBy: string | null; verifiedBy: string | null; verifiedAt: string | null; releasedBy: string | null; agent: string | null }
+  performedBy: string | null; verifiedBy: string | null; verifiedAt: string | null; releasedBy: string | null; agent: string | null; data: Record<string, unknown> }
 type EntryRow = { entry_id: string; equipment_code: string; equipment_master_id: string | null; type: string; subtype: string | null; activity_start: Date | null; activity_end: Date | null; batch: string | null;
-  result: string | null; performed_by: string | null; verified_by: string | null; verified_at: Date | null; released_by: string | null; cleaning_agent: string | null };
+  result: string | null; performed_by: string | null; verified_by: string | null; verified_at: Date | null; released_by: string | null; cleaning_agent: string | null; data: Record<string, unknown> | null };
 const entryOf = (r: EntryRow): LeadEntry => ({ id: r.entry_id, code: r.equipment_code, masterId: r.equipment_master_id, type: r.type, subtype: r.subtype, start: r.activity_start?.toISOString() ?? null,
   end: r.activity_end?.toISOString() ?? null, batch: r.batch, result: r.result, performedBy: r.performed_by, verifiedBy: r.verified_by, verifiedAt: r.verified_at?.toISOString() ?? null,
-  releasedBy: r.released_by, agent: r.cleaning_agent });
+  releasedBy: r.released_by, agent: r.cleaning_agent, data: r.data ?? {} });
 const entriesOf = (q: Sql, v: View, ids: string[]) => q`
   select * from (select distinct on (entry_id) entry_id::text, change, equipment_code, equipment_master_id::text, type, subtype, activity_start, activity_end, batch, result,
-      performed_by, verified_by, verified_at, released_by, cleaning_agent
-    from ${v('entry_v1')} where equipment_master_id::text = any(${ids}) order by entry_id, version desc) e
+      performed_by, verified_by, verified_at, released_by, cleaning_agent, to_jsonb(x) -> 'data' as data
+    from ${v('entry_v1')} x where equipment_master_id::text = any(${ids}) order by entry_id, version desc) e
   where change !~* 'void|cancel|delet' order by activity_end nulls last, entry_id`;
 // The provider publishes no such view, or this product may not read it: there is nothing, the link is not down.
 const noView = (e: unknown) => ['42P01', '42501', '42703'].includes((e as { code?: string }).code ?? '');
@@ -175,6 +175,10 @@ export const logbookClient = (l: Link) => ({
       const rows = await q<EntryRow[]>`${entriesOf(q, v, masterIds)}`;
       return rows.map(entryOf).filter((e) => e.end && e.end >= from && e.end <= to);
     } catch (e) { if (noView(e)) return []; throw e; }
+  }),
+  // Every entry of these machines and rooms as it stands now, oldest first, those still open too (a breakdown not repaired).
+  book: (masterIds: string[]) => l.read(async (q, v) => {
+    try { return (await q<EntryRow[]>`${entriesOf(q, v, masterIds)}`).map(entryOf).sort((a, b) => (a.start ?? '').localeCompare(b.start ?? '')); } catch (e) { if (noView(e)) return []; throw e; }
   }),
   // The master-data ids of every machine, instrument and room the Logbook has, for the pick lists (only these can be used).
   // With each one not fit for use, its first blocker's headline ("Dirty", "Out of service"), to mark it in the picker.

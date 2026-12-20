@@ -1035,12 +1035,12 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
     const id = parseId(req.params.id);
     const l = id === null ? null : await loadBatch(sql, id);
     if (!l) return reply.code(404).send({ error: 'not_found' });
-    return (await batchAnnexes(app, l)).map(({ id: annex, kind, title, reference, source, url, asOf, verdict, problem, steps }) => ({ id: annex, kind, title, reference, source, url, asOf, verdict, problem, steps }));
+    return (await batchAnnexes(app, sql, l)).map(({ id: annex, kind, title, reference, source, url, asOf, verdict, problem, steps }) => ({ id: annex, kind, title, reference, source, url, asOf, verdict, problem, steps }));
   });
   app.get<{ Params: { id: string; annex: string } }>('/api/batches/:id/reports/:annex/pdf', anyUser, async (req, reply) => {
     const id = parseId(req.params.id);
     const l = id === null ? null : await loadBatch(sql, id);
-    const a = l && (await batchAnnexes(app, l)).find((x) => x.id === req.params.annex);
+    const a = l && (await batchAnnexes(app, sql, l)).find((x) => x.id === req.params.annex);
     if (!l || !a) return reply.code(404).send({ error: 'not_found' });
     return sendPdf(reply, `${l.batch.batchNo}-${a.reference ?? a.title}`, await render(annexDoc(a, l, req.user!.fullName, app.demo)));
   });

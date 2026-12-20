@@ -266,7 +266,7 @@ describe('a batch through the new steps, linked', () => {
     await t.owner.unsafe(`insert into ${Q}.result_v1 (result_id, coa_id, coa_number, test_name, reported, unit, limit_text, decision) values ('${id(60)}', '${id(50)}', 'IPR1', 'pH', '3.6', '', '3.4 to 3.8', 'APPROVED')`);
     const list = (await as('asha', 'GET', `/api/batches/${b.id}/reports`)).json() as { id: string; title: string; source: string; problem?: string; verdict?: string; steps: string[] }[];
     expect(list.map((x) => [x.id, x.source, x.problem ?? null, x.verdict ?? null])).toEqual([
-      ['annex-dispensing', 'MMS', null, 'pass'], ['annex-equipment', 'LEAD', null, 'pass'], ['annex-qc-IPR1', 'QLIMS', null, 'pass'],
+      ['annex-dispensing', 'MMS', null, 'pass'], ['annex-equipment', 'LEAD', null, 'pass'], ['annex-equipment-log', 'LEAD', null, null], ['annex-qc-IPR1', 'QLIMS', null, 'pass'],
       ['annex-hvac-UT-AHU-1', 'Historian', null, null], ['annex-machine-VES-21', 'Historian', null, 'pass'], ['annex-qc-COA1', 'QLIMS', null, 'pass']]);
     expect(list[0]!.steps).toEqual(['0.1.0.1', '1.1.3.1']);
     for (const x of list) {

@@ -61,6 +61,7 @@ describe('auditor views round 2 (release 1.28.42)', () => {
     // Release 1.28.44: packing migrates its own batch_certification_v1 (packing/migrations/0120), not this one.
     expect(PACKING_PLAN.dirs[0]!.skip).toContain('0053_batch_certification.sql');
     expect(PACKING_PLAN.dirs[0]!.skip).toContain('0055_record_copies.sql');
+    expect(PACKING_PLAN.dirs[0]!.skip).toContain('0056_record_copy_form.sql');
   });
 
   it('filter integrity, filtration, 100 % inspection and step signatures, once signed done; an undone or unsigned round is not shown', async () => {

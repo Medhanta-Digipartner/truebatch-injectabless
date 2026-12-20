@@ -504,6 +504,11 @@ describe('production approval, QC approval and QA release', () => {
     const no = (await t.owner<{ batch_no: string }[]>`select batch_no from batches where id = ${id}`)[0]!.batch_no;
     expect(await copyRecords(t.app, t.sql, 50)).toContain(no);
     expect(await copyRecords(t.app, t.sql, 50)).not.toContain(no);
+    // A copy in an earlier form of the record: one new copy, the old one stays.
+    await t.owner.unsafe('alter table record_copies disable trigger record_copies_insert_only; update record_copies set form = 1; alter table record_copies enable trigger record_copies_insert_only');
+    expect(await copyRecords(t.app, t.sql, 50)).toContain(no);
+    expect(await copyRecords(t.app, t.sql, 50)).not.toContain(no);
+    expect((await t.owner`select form from record_copies where batch_id = ${id} order by id`).map((x) => x.form)).toEqual([1, 2]);
     const [c] = await t.owner.unsafe<{ contents: { title: string; id: string }[]; sha256: string; pdf: Buffer }[]>(`select contents, sha256, pdf from ${t.schema}_report.batch_record_v1 where batch_number = $1`, [no]);
     expect(c!.contents.map((x) => x.title)).toEqual(expect.arrayContaining(['Signatures', 'Release decision']));
     expect(createHash('sha256').update(c!.pdf).digest('hex')).toBe(c!.sha256);

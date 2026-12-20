@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connect, type Sql } from '../server/db.js';
+import { batchAnnexes } from '../server/annexes.js';
 import { links } from '../server/links.js';
+import { loadBatch } from '../server/routes/batches.js';
 import { PACKING } from '../packing/product.js';
 import { PACKING_APP_ROLE } from '../packing/migrate.js';
 import { findBlock } from '../shared/blocks/index.js';
@@ -107,7 +109,7 @@ beforeAll(async () => {
       create table ${L}.equipment_status_v1 (master_id text, code text, kind text, state text, fit_for_use boolean, blockers text[], warnings text[], in_use_batch text, cleaned_at timestamptz, cleaned_by text,
         checked_at timestamptz default now(), read_at timestamptz default now(), data_as_of timestamptz default now(), clean_until timestamptz, calibration_due date, qualification text);
       create table ${L}.entry_v1 (entry_id bigint, version int, equipment_code text, equipment_kind text, type text, change text, activity_start timestamptz, activity_end timestamptz, product_code text, batch text,
-        equipment_master_id uuid, subtype text, result text, cleaning_agent text, performed_by text, verified_by text, verified_at timestamptz, released_by text);
+        equipment_master_id uuid, subtype text, result text, cleaning_agent text, performed_by text, verified_by text, verified_at timestamptz, released_by text, data jsonb);
       create table ${Q}.coa_v1 (coa_id uuid, coa_number text, sample_number text, lot_number text, item_kind text, item_master_id text, item_code text, item_name text, purpose text, decision text, decided_at timestamptz,
         decided_by text, spec_number text, spec_version int, read_at timestamptz default now(), data_as_of timestamptz default now());
       create table ${Q}.result_v1 (result_id uuid, coa_id uuid, coa_number text, test_name text, reported text, unit text, limit_text text, analysis_number text, decision text, read_at timestamptz default now(), data_as_of timestamptz default now());
@@ -215,8 +217,32 @@ describe('a packing batch through the new steps, linked', () => {
   it('the release and QC reports of the filled units, the lots of packing material and the cleaning records are attached', async () => {
     const list = (await as('op1', 'GET', `/api/batches/${b}/reports`)).json() as { id: string; source: string; problem?: string; verdict?: string; steps: string[] }[];
     expect(list.map((x) => [x.id, x.source, x.problem ?? null, x.verdict ?? null])).toEqual([['annex-filled-units', 'TrueBatch Injectables', null, 'pass'], ['annex-qc-COA1', 'QLIMS', null, 'pass'],
-      ['annex-packing-materials', 'MMS', null, 'pass'], ['annex-equipment', 'LEAD', null, 'pass']]);
+      ['annex-packing-materials', 'MMS', null, 'pass'], ['annex-equipment', 'LEAD', null, 'pass'], ['annex-equipment-log', 'LEAD', null, null]]);
     for (const x of list) expect([x.id, (await as('op1', 'GET', `/api/batches/${b}/reports/${x.id}/pdf`)).statusCode]).toEqual([x.id, 200]);
     for (const u of ['pdf', 'labels/pdf']) { const p = await as('op1', 'GET', `/api/batches/${b}/${u}`); expect([u, p.statusCode]).toEqual([u, 200]); if (process.env.PACK_PDF) writeFileSync(`${process.env.PACK_PDF}-${u.replace('/', '-')}.pdf`, p.rawPayload); }
+  });
+  it('TI-P12 every LEAD entry of the rooms and machines used is attached, from the batch before to the end of this one', async () => {
+    const add = (id: number, type: string, subtype: string | null, start: string, end: string | null, data: object, released: string | null = null) => t.owner.unsafe(`insert into ${L}.entry_v1 (entry_id, version, equipment_code, type, subtype, change, activity_start, activity_end, equipment_master_id, performed_by, verified_by, verified_at, released_by, data)
+      values ($1, 1, 'LL-01', $2, $3, 'created', now() - $4::interval, now() - $5::interval, $6, 'RAVI', $7, case when $7::text is null then null else now() end, $7, $8::text::jsonb)`, [id, type, subtype, start, end, LBL, released, JSON.stringify(data)] as never[]);
+    await add(90, 'maintenance', 'breakdown', '3 hours', '2 hours', { kind: 'breakdown', description: 'Label sensor did not react', rootCause: 'Loose cable', workDone: 'Cable fixed', parts: [{ name: 'Cable clamp', quantity: 2 }], postRepairChecks: '20 labels checked' }, 'QA ONE');
+    await add(91, 'general_log', null, '1 hour', '1 hour', { notes: 'Glass guard closed', checklist: { 'Guard closed': true, 'Lamp on': false } });
+    await add(92, 'maintenance', 'preventive', '45 days', '45 days', { description: 'Before the period' }, 'QA ONE');
+    const log = async () => (await batchAnnexes(t.app, t.sql, (await loadBatch(t.sql, b))!)).find((x) => x.kind === 'equipment-log')!;
+    let a = await log();
+    expect(a.tables.map((x) => x.title)).toEqual(['Areas (rooms)', 'Machines and instruments']);
+    expect(a.tables[0]!.rows.map((x) => x.cells.slice(0, 1).concat(x.cells[2]!))).toEqual([['PK-01 Labelling room', 'Area cleaning']]);
+    const mine = a.tables[1]!.rows.filter((x) => x.cells[0] === 'LL-01 Labeller 1');
+    expect(mine.map((x) => [x.cells[2], x.cells[3], x.cells[5]!.replace(/, .*?IST/, ''), x.verdict ?? null])).toEqual([
+      ['Equipment cleaning', 'No text recorded', 'PRIYA', null],
+      ['BREAKDOWN', 'Label sensor did not react. Cause: Loose cable. Work done: Cable fixed. Parts: Cable clamp × 2. Checks after the work: 20 labels checked', 'QA ONE. Released: QA ONE', 'fail'],
+      ['General log', 'Glass guard closed. Checklist: ticked: Guard closed. NOT ticked: Lamp on', 'Not needed', null]]);
+    expect(Object.fromEntries(a.facts)).toMatchObject({ Breakdowns: '1, repaired and released' });
+    expect(a.verdict).toBeUndefined();
+    await add(93, 'maintenance', 'breakdown', '10 minutes', null, { kind: 'breakdown', description: 'Stopped again' });
+    a = await log();
+    expect(a).toMatchObject({ verdict: 'fail' });
+    expect(Object.fromEntries(a.facts)).toMatchObject({ Breakdowns: '2, 1 not closed' });
+    expect(a.tables[1]!.rows.find((x) => x.cells[3] === 'Stopped again')!.cells[2]).toBe('BREAKDOWN: still open');
+    expect((await as('op1', 'GET', `/api/batches/${b}/reports/annex-equipment-log/pdf`)).statusCode).toBe(200);
   });
 });

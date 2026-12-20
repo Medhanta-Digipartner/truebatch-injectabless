@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { Content } from 'pdfmake/interfaces.js';
+import type { Sql } from './db.js';
 import type { Step } from '../shared/master/schema.js';
 import { PLANT_TZ, plantDate } from '../shared/plant-time.js';
 import { findBlock } from '../shared/blocks/index.js';
@@ -45,6 +46,21 @@ export function usedItems(steps: readonly Live[], kinds: readonly string[], now:
     }
   }
   return [...out.values()].sort((a, b) => a.code.localeCompare(b.code));
+}
+
+/** The rooms, machines and instruments used, with the room each machine stands in where the steps did not name it (packing names the line only). */
+async function itemsUsed(app: FastifyInstance, steps: readonly Live[], now: Date): Promise<{ all: Used[]; rooms: Set<string> }> {
+  const all = usedItems(steps, ['machine', 'room'], now);
+  const list = await app.master.rooms().catch(() => []);
+  const roomOf = new Map((await app.master.equipment().catch(() => [])).map((e) => [e.itemId, e.room]));
+  for (const u of [...all]) {
+    const room = list.find((x) => x.code === roomOf.get(u.itemId));
+    if (!room) continue;
+    const seen = all.find((x) => x.itemId === room.itemId);
+    if (!seen) all.push({ itemId: room.itemId, code: room.code, name: room.name, steps: [...u.steps], from: u.from, to: u.to });
+    else { if (u.from < seen.from) seen.from = u.from; if (u.to > seen.to) seen.to = u.to; }
+  }
+  return { all: all.sort((x, y) => x.code.localeCompare(y.code)), rooms: new Set(list.map((x) => x.itemId)) };
 }
 
 const down = (base: Omit<Annex, 'facts' | 'tables'>, provider: Provider): Annex =>
@@ -110,6 +126,64 @@ async function equipment(app: FastifyInstance, l: LoadedBatch, steps: readonly L
   return [{ ...base, verdict: [...rows, ...cal].some((x) => x.verdict === 'fail') ? 'fail' : 'pass', facts: [['Rooms and machines', String(places.length)], ['Instruments', String(instruments.length)]],
     tables: [{ title: 'Rooms and machines: how each was accepted', head: ['Code', 'Name', 'Last cleaning or sterilisation', 'Finished', 'Done by', 'Checked by', 'After batch', 'First used'], widths: [55, '*', 170, 85, 80, 110, 55, 85], rows },
       ...(cal.length ? [{ title: 'Instruments: last calibration', head: ['Code', 'Name', 'Calibrated', 'Result', 'Done by', 'Checked by', 'First used'], rows: cal } satisfies AnnexTable] : [])] }];
+}
+
+// What each kind of LEAD entry says, in the order people read it. A field not listed here, or empty, is not printed.
+const ENTRY_WORDS: [string, string][] = [['description', ''], ['notes', ''], ['occurredAt', 'Stopped'], ['reportedBy', 'Reported by'], ['failureCategory', 'Kind of failure'], ['rootCause', 'Cause'], ['workDone', 'Work done'], ['parts', 'Parts'],
+  ['postRepairChecks', 'Checks after the work'], ['impactAssessment', 'Effect on the product'], ['programme', 'Programme'], ['cycleId', 'Cycle'], ['controllerRecordRef', 'Printout'], ['load', 'Load'], ['indicators', 'Indicators'],
+  ['asFound', 'As found'], ['asLeft', 'As left'], ['tolerance', 'Tolerance'], ['certificateRef', 'Certificate'], ['nextDue', 'Next due'], ['stage', 'Stage'], ['disinfectantLot', 'Disinfectant lot'], ['checklist', 'Checklist'],
+  ['workOrderRef', 'Work order'], ['serviceReportRef', 'Service report'], ['deviationRef', 'Deviation'], ['comment', 'Comment'], ['remarks', 'Remarks']];
+/** One entry in words: every part that was filled in, the checklist line by line with what was not ticked said so. */
+export function entryText(e: LeadEntry): string {
+  const text = (k: string, v: unknown): string => {
+    if (v === null || v === undefined || v === '' || typeof v === 'boolean') return '';
+    if (k === 'checklist') { const all = Object.entries(v as Record<string, unknown>); const not = all.filter(([, ok]) => ok !== true).map(([n]) => n);
+      return [all.some(([, ok]) => ok === true) ? `ticked: ${all.filter(([, ok]) => ok === true).map(([n]) => n).join('; ')}` : '', not.length ? `NOT ticked: ${not.join('; ')}` : ''].filter(Boolean).join('. '); }
+    if (k === 'parts') return (v as { name?: string; partNumber?: string; quantity?: number }[]).map((x) => `${x.name ?? x.partNumber ?? 'part'}${x.quantity ? ` × ${x.quantity}` : ''}`).join(', ');
+    if (typeof v === 'object') return '';
+    const t = String(v).trim();
+    return /^\d{4}-\d{2}-\d{2}T/.test(t) ? plant(t) : /^\d{4}-\d{2}-\d{2}$/.test(t) ? plantDate(t) : k === 'failureCategory' ? words(t).toLowerCase() : t;
+  };
+  return [e.agent, ...ENTRY_WORDS.map(([k, label]) => { const t = text(k, e.data[k]); return t && (label ? `${label}: ${t}` : t); })].filter((x): x is string => !!x).map((x) => x.replace(/\.$/, '')).join('. ') || 'No text recorded';
+}
+// The entries a second person checks in LEAD.
+const CHECKED = ['equipment_cleaning', 'area_cleaning', 'steriliser_cycle', 'calibration', 'maintenance'];
+/**
+ * The equipment and area logbook for this batch (owner, 20 Dec 2026): every entry LEAD has of each room and machine used, from the end of its
+ * use by the batch before (at most 30 days back) to the end of its use in this one, and those that name this batch.
+ */
+async function equipmentLog(app: FastifyInstance, sql: Sql, l: LoadedBatch, steps: readonly Live[], asOf: string): Promise<Annex[]> {
+  const { all, rooms } = await itemsUsed(app, steps, l.now);
+  if (!all.length) return [];
+  const base = { id: 'annex-equipment-log', kind: 'equipment-log' as const, title: 'Equipment and area logbook for this batch', source: PROVIDER_NAME.logbook, url: app.suite('logbook'), asOf, steps: [...new Set(all.flatMap((u) => u.steps))] };
+  const r = await app.links.logbook.book(all.map((u) => u.itemId));
+  if (r.state !== 'ok') return r.state === 'absent' ? [] : [down(base, 'logbook')];
+  const last = await sql<{ item: string; at: Date }[]>`
+    select u.item, max(e.at) as at from (select distinct s.batch_id, s.stage, s.sub, s.step, s.round, v.value ->> 'itemId' as item
+      from step_events s, jsonb_each(s.payload -> 'values') v where s.kind = 'value' and s.batch_id <> ${l.batch.id} and v.value ->> 'itemId' = any(${all.map((u) => u.itemId)})) u
+    join step_events e using (batch_id, stage, sub, step, round) group by u.item, u.batch_id`;
+  let breakdowns = 0, open = 0;
+  const tables = [['Areas (rooms)', (u: Used) => rooms.has(u.itemId)], ['Machines and instruments', (u: Used) => !rooms.has(u.itemId)]] as const;
+  let count = 0;
+  const rowsOf = (u: Used): AnnexRow[] => {
+    const before = last.filter((x) => x.item === u.itemId).map((x) => x.at.toISOString()).filter((x) => x < u.from).sort().at(-1);
+    const back = new Date(Date.parse(u.from) - 30 * 86_400_000).toISOString();
+    const from = before && before > back ? before : back;
+    // An entry still open has no end: it counts until it is closed. A note has one time only.
+    const mine = r.value.filter((e) => e.masterId === u.itemId && e.start && (e.batch === l.batch.batchNo || (e.start <= u.to && (e.end ?? (e.type === 'maintenance' ? u.to : e.start)) >= from)));
+    count += mine.length;
+    if (!mine.length) return [{ cells: [`${u.code} ${u.name}`, '—', 'No entry', `None in LEAD since ${plant(from)}`, '—', '—'] }];
+    return mine.map((e) => {
+      const broken = e.type === 'maintenance' && (e.subtype === 'breakdown' || e.data.kind === 'breakdown');
+      if (broken) { breakdowns++; if (!e.end || !e.releasedBy) open++; }
+      const kind = broken ? `BREAKDOWN${!e.end ? ': still open' : !e.releasedBy ? ': not released yet' : ''}` : `${words(e.type)}${e.subtype ? ` (${words(e.subtype).toLowerCase()})` : ''}${e.result ? `: ${words(e.result).toLowerCase()}` : ''}`;
+      return { cells: [`${u.code} ${u.name}`, e.end && e.end !== e.start ? `${plant(e.start)} to ${plant(e.end)}` : plant(e.start), kind, entryText(e), dash(e.performedBy),
+        [e.verifiedBy ? `${e.verifiedBy}, ${plant(e.verifiedAt)}` : CHECKED.includes(e.type) ? 'Not checked' : 'Not needed', e.releasedBy && `Released: ${e.releasedBy}`].filter(Boolean).join('. ')], ...(broken || e.result === 'fail' ? { verdict: 'fail' as const } : {}) };
+    });
+  };
+  const made = tables.map(([title, ok]) => ({ title, head: [title === 'Areas (rooms)' ? 'Area' : 'Machine', 'When', 'Entry', 'What was recorded', 'Done by', 'Checked by'], widths: [105, 100, 85, '*', 65, 100], rows: all.filter(ok).flatMap(rowsOf) })).filter((t) => t.rows.length);
+  return [{ ...base, ...(open ? { verdict: 'fail' as const } : {}), facts: [['Areas', String(all.filter((u) => rooms.has(u.itemId)).length)], ['Machines and instruments', String(all.filter((u) => !rooms.has(u.itemId)).length)], ['Entries', String(count)], ['Breakdowns', breakdowns ? `${breakdowns}${open ? `, ${open} not closed` : ', repaired and released'}` : 'None'],
+    ['Period', 'from the end of the batch before to the end of this batch, for each room and machine']], tables: made }];
 }
 
 /** Packing (20 Dec 2026): the batch of TrueBatch Injectables whose filled units are packed, as it was released. */
@@ -298,13 +372,13 @@ async function deviations(app: FastifyInstance, l: LoadedBatch, asOf: string): P
 }
 
 /** The reports attached to the batch's record, in the order the batch is made. */
-export async function batchAnnexes(app: FastifyInstance, l: LoadedBatch): Promise<Annex[]> {
+export async function batchAnnexes(app: FastifyInstance, sql: Sql, l: LoadedBatch): Promise<Annex[]> {
   const steps = live(l);
   const asOf = l.now.toISOString();
   const bulk = bulkNo(l, steps);
-  const [a, b, c, d, e, f, g, h, dev] = await Promise.all([dispensing(app, l, steps, asOf), equipment(app, l, steps, asOf), qc(app, l, steps, asOf), environment(app, l, steps, asOf), machines(app, l, steps, asOf),
-    filledUnits(app, l, steps, asOf), bulk ? qc(app, l, steps, asOf, bulk) : Promise.resolve([]), packMaterials(app, l, steps, asOf), deviations(app, l, asOf)]);
-  return [...f, ...g, ...h, ...a, ...b, ...c.filter((x) => x.kind === 'in-process'), ...d, ...e, ...dev, ...c.filter((x) => x.kind !== 'in-process')];
+  const [a, b, c, d, e, f, g, h, dev, log] = await Promise.all([dispensing(app, l, steps, asOf), equipment(app, l, steps, asOf), qc(app, l, steps, asOf), environment(app, l, steps, asOf), machines(app, l, steps, asOf),
+    filledUnits(app, l, steps, asOf), bulk ? qc(app, l, steps, asOf, bulk) : Promise.resolve([]), packMaterials(app, l, steps, asOf), deviations(app, l, asOf), equipmentLog(app, sql, l, steps, asOf)]);
+  return [...f, ...g, ...h, ...a, ...b, ...log, ...c.filter((x) => x.kind === 'in-process'), ...d, ...e, ...dev, ...c.filter((x) => x.kind !== 'in-process')];
 }
 
 /** One attached report as a PDF of its own: the same page as in the record. */

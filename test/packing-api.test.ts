@@ -620,7 +620,7 @@ describe('client review, 20 Dec 2026: the complete packing record', () => {
     Object.assign(t.app.links, { qms: { ...qms, capas: async () => ({ state: 'ok', value: [{ capa_number: 'QCAPA-1', deviation_number: 'DEV-2026-0090', dev_capa_number: 'CAPA-2', title: 'Low-roll alarm on every line', status: 'in_progress', status_text: 'Being implemented', effective: null, owner_name: 'QA ONE', plan_owner_name: 'ENG ONE',
       corrective_actions: [{ action: 'none' }], preventive_actions: [{ action: 'Fit the alarm', owner: 'ENG ONE', due: '2026-12-20' }] }] }) } });
     try {
-      const a = (await batchAnnexes(t.app, (await loadBatch(t.sql, id))!)).find((x) => x.kind === 'deviation')!;
+      const a = (await batchAnnexes(t.app, t.sql, (await loadBatch(t.sql, id))!)).find((x) => x.kind === 'deviation')!;
       expect(a).toMatchObject({ reference: 'DEV-2026-0090', source: 'DIVE' });
       expect(a.facts![0]![1]).toBe(`${'Label roll changed late '.repeat(8)}cleaned …`);   // cut by DIVE at 200 characters: whole words only
       expect(a.verdict).toBeUndefined();

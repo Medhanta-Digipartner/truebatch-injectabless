@@ -13,7 +13,7 @@ import { deviationsRead, loadBatch, recordInput, type LoadedBatch } from './rout
 // packing record (batch_record_v1, db/migrations/0055).
 
 async function ownRecord(app: FastifyInstance, sql: Sql, l: LoadedBatch, by: string) {
-  const [input, devs, annexes] = await Promise.all([recordInput(sql, l, app.master), deviationsRead(app, l), batchAnnexes(app, l)]);
+  const [input, devs, annexes] = await Promise.all([recordInput(sql, l, app.master), deviationsRead(app, l), batchAnnexes(app, sql, l)]);
   const { def, contents } = batchRecord({ ...input, deviationsRead: devs.read, annexes }, by, new Date(), app.demo);
   return { pdf: await render(def), contents, missing: annexes.some((a) => a.problem) };
 }
@@ -41,8 +41,11 @@ export async function recordPdf(app: FastifyInstance, sql: Sql, l: LoadedBatch, 
   }) };
 }
 
+/** The form of the record. 2: with the equipment and area logbook. Raised when the record gains a report: every released batch is then copied once more. */
+export const FORM = 2;
+
 /**
- * Keeps the record of released batches that have no copy yet, and once more a half an hour after the release (the
+ * Keeps the record of released batches that have no copy yet (or none in the present form), and once more half an hour after the release (the
  * Historian reports the last machine readings ten minutes after the machine is free). A report another product could not
  * give is asked for again for an hour. One batch at a time (`limit`), the newest first. Returns the batches copied.
  */
@@ -50,8 +53,8 @@ export async function copyRecords(app: FastifyInstance, sql: Sql, limit = 1): Pr
   const due = await sql<{ id: number; fresh: boolean }[]>`
     select b.id::int, r.at > now() - interval '1 hour' as fresh from batches b
     join batch_events r on r.batch_id = b.id and r.kind = 'released'
-    left join lateral (select max(c.made_at) as at from record_copies c where c.batch_id = b.id) c on true
-    where c.at is null or (c.at < r.at + interval '30 minutes' and now() >= r.at + interval '30 minutes')
+    left join lateral (select max(c.made_at) as at, max(c.form) as form from record_copies c where c.batch_id = b.id) c on true
+    where c.at is null or c.form < ${FORM} or (c.at < r.at + interval '30 minutes' and now() >= r.at + interval '30 minutes')
     order by c.at is not null, r.at desc limit ${limit}`;
   const done: string[] = [];
   for (const { id, fresh } of due) {
@@ -61,7 +64,7 @@ export async function copyRecords(app: FastifyInstance, sql: Sql, limit = 1): Pr
     if (missing && fresh) continue;
     const sha256 = createHash('sha256').update(pdf).digest('hex');
     await sql.begin(async (tx) => {
-      await tx`insert into record_copies (batch_id, contents, sha256, pdf) values (${id}, ${tx.json(contents as unknown as RecordSection[] as never)}, ${sha256}, ${pdf})`;
+      await tx`insert into record_copies (batch_id, form, contents, sha256, pdf) values (${id}, ${FORM}, ${tx.json(contents as unknown as RecordSection[] as never)}, ${sha256}, ${pdf})`;
       await audit(tx, { actorId: null, action: 'batch.record_copied', objectType: 'batch', objectId: id, new: { sha256, bytes: pdf.length } });
     });
     done.push(l.batch.batchNo);
