@@ -49,10 +49,11 @@ export function usedItems(steps: readonly Live[], kinds: readonly string[], now:
 }
 
 /** The rooms, machines and instruments used, with the room each machine stands in where the steps did not name it (packing names the line only). */
-async function itemsUsed(app: FastifyInstance, steps: readonly Live[], now: Date): Promise<{ all: Used[]; rooms: Set<string> }> {
+async function itemsUsed(app: FastifyInstance, steps: readonly Live[], now: Date): Promise<{ all: Used[]; rooms: Set<string>; inRoom: (roomId: string) => string[] }> {
   const all = usedItems(steps, ['machine', 'room'], now);
   const list = await app.master.rooms().catch(() => []);
-  const roomOf = new Map((await app.master.equipment().catch(() => [])).map((e) => [e.itemId, e.room]));
+  const machines = await app.master.equipment().catch(() => []);
+  const roomOf = new Map(machines.map((e) => [e.itemId, e.room]));
   for (const u of [...all]) {
     const room = list.find((x) => x.code === roomOf.get(u.itemId));
     if (!room) continue;
@@ -60,7 +61,8 @@ async function itemsUsed(app: FastifyInstance, steps: readonly Live[], now: Date
     if (!seen) all.push({ itemId: room.itemId, code: room.code, name: room.name, steps: [...u.steps], from: u.from, to: u.to });
     else { if (u.from < seen.from) seen.from = u.from; if (u.to > seen.to) seen.to = u.to; }
   }
-  return { all: all.sort((x, y) => x.code.localeCompare(y.code)), rooms: new Set(list.map((x) => x.itemId)) };
+  return { all: all.sort((x, y) => x.code.localeCompare(y.code)), rooms: new Set(list.map((x) => x.itemId)),
+    inRoom: (id) => { const code = list.find((x) => x.itemId === id)?.code; return code ? machines.filter((e) => e.room === code).map((e) => e.itemId) : []; } };
 }
 
 const down = (base: Omit<Annex, 'facts' | 'tables'>, provider: Provider): Annex =>
@@ -153,20 +155,22 @@ const CHECKED = ['equipment_cleaning', 'area_cleaning', 'steriliser_cycle', 'cal
  * use by the batch before (at most 30 days back) to the end of its use in this one, and those that name this batch.
  */
 async function equipmentLog(app: FastifyInstance, sql: Sql, l: LoadedBatch, steps: readonly Live[], asOf: string): Promise<Annex[]> {
-  const { all, rooms } = await itemsUsed(app, steps, l.now);
+  const { all, rooms, inRoom } = await itemsUsed(app, steps, l.now);
+  // A room was last used when a step named it or a machine standing in it.
+  const usedAs = new Map(all.map((u) => [u.itemId, [u.itemId, ...inRoom(u.itemId)]]));
   if (!all.length) return [];
   const base = { id: 'annex-equipment-log', kind: 'equipment-log' as const, title: 'Equipment and area logbook for this batch', source: PROVIDER_NAME.logbook, url: app.suite('logbook'), asOf, steps: [...new Set(all.flatMap((u) => u.steps))] };
   const r = await app.links.logbook.book(all.map((u) => u.itemId));
   if (r.state !== 'ok') return r.state === 'absent' ? [] : [down(base, 'logbook')];
   const last = await sql<{ item: string; at: Date }[]>`
     select u.item, max(e.at) as at from (select distinct s.batch_id, s.stage, s.sub, s.step, s.round, v.value ->> 'itemId' as item
-      from step_events s, jsonb_each(s.payload -> 'values') v where s.kind = 'value' and s.batch_id <> ${l.batch.id} and v.value ->> 'itemId' = any(${all.map((u) => u.itemId)})) u
+      from step_events s, jsonb_each(s.payload -> 'values') v where s.kind = 'value' and s.batch_id <> ${l.batch.id} and v.value ->> 'itemId' = any(${[...new Set([...usedAs.values()].flat())]})) u
     join step_events e using (batch_id, stage, sub, step, round) group by u.item, u.batch_id`;
   let breakdowns = 0, open = 0;
   const tables = [['Areas (rooms)', (u: Used) => rooms.has(u.itemId)], ['Machines and instruments', (u: Used) => !rooms.has(u.itemId)]] as const;
   let count = 0;
   const rowsOf = (u: Used): AnnexRow[] => {
-    const before = last.filter((x) => x.item === u.itemId).map((x) => x.at.toISOString()).filter((x) => x < u.from).sort().at(-1);
+    const before = last.filter((x) => usedAs.get(u.itemId)!.includes(x.item)).map((x) => x.at.toISOString()).filter((x) => x < u.from).sort().at(-1);
     const back = new Date(Date.parse(u.from) - 30 * 86_400_000).toISOString();
     const from = before && before > back ? before : back;
     // An entry still open has no end: it counts until it is closed. A note has one time only.

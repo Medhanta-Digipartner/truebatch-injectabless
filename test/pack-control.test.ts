@@ -231,6 +231,13 @@ describe('a packing batch through the new steps, linked', () => {
     let a = await log();
     expect(a.tables.map((x) => x.title)).toEqual(['Areas (rooms)', 'Machines and instruments']);
     expect(a.tables[0]!.rows.map((x) => x.cells.slice(0, 1).concat(x.cells[2]!))).toEqual([['PK-01 Labelling room', 'Area cleaning']]);
+    // The steps of packing name the machines only: the room counts as used when a machine standing in it was used.
+    await t.owner.unsafe(`insert into ${L}.entry_v1 (entry_id, version, equipment_code, type, change, activity_start, activity_end, equipment_master_id) values (94, 1, 'PK-01', 'area_cleaning', 'created', now() - interval '20 days', now() - interval '20 days', $1)`, [ROOM]);
+    const areas = async () => (await log()).tables[0]!.rows.length;
+    expect(await areas()).toBe(2);
+    const [old] = await t.owner<{ id: number }[]>`insert into batches (batch_no, master_version_id, issued_by, issued_at) select 'TIP-OLD', master_version_id, issued_by, now() - interval '11 days' from batches where id = ${b} returning id::int`;
+    await t.owner`insert into step_events (batch_id, stage, sub, step, round, kind, payload, person_id, at) select ${old!.id}, stage, sub, step, round, kind, jsonb_build_object('values', jsonb_build_object('machine', jsonb_build_object('itemId', ${LBL2}::text))), person_id, now() - interval '10 days' from step_events where batch_id = ${b} and kind = 'value' limit 1`;
+    expect(await areas()).toBe(1);
     const mine = a.tables[1]!.rows.filter((x) => x.cells[0] === 'LL-01 Labeller 1');
     expect(mine.map((x) => [x.cells[2], x.cells[3], x.cells[5]!.replace(/, .*?IST/, ''), x.verdict ?? null])).toEqual([
       ['Equipment cleaning', 'After batch TIP-BEFORE. No text recorded', 'PRIYA', null],
