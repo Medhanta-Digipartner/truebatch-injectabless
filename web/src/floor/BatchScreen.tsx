@@ -13,6 +13,7 @@ import { FillingPanel } from './FillingPanel.js';
 import { Exceptions } from '../components/Exceptions.js';
 import { deviationText } from '../../../shared/engine/release.js';
 import { Terminate, terminatedText } from '../release/Terminate.js';
+import { Ask } from './Ask.js';
 import { Reports } from './Reports.js';
 import './floor.css';
 
@@ -98,6 +99,7 @@ function Overview({ me, d, blocks, now, reload }: { me: Me; d: BatchDetail; bloc
   return (
     <>
       <BatchHeader d={d} />
+      <Ask key={d.batch.id} me={me} batchId={d.batch.id} />
       {d.batch.terminated && <p className="notice bad" role="note"><b>{terminatedText(d.batch.terminated, plainClock)}</b></p>}
       <nav className="stagebar" aria-label="Stages">
         {d.stages.map((s) => (

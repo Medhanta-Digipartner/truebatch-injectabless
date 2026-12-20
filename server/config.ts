@@ -37,6 +37,11 @@ const schema = z.object({
   HOST: z.string().default('0.0.0.0'),
   // The fixed start of every batch number, then the plant year and a counter: TI260001 (TI-03).
   BATCH_PREFIX: z.string().regex(/^[A-Z]{1,6}$/).default('TI'),
+  // Questions about a record (server/ask.ts): only with a key. The record's text then goes to Google Gemini. The second model answers when the first cannot.
+  GEMINI_API_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional()),
+  GEMINI_BASE_URL: z.string().url().default('https://generativelanguage.googleapis.com'),
+  RECORD_AI_MODELS: z.string().default('gemini-pro-latest,gemini-flash-latest').transform((v) => v.split(',').map((x) => x.trim()).filter(Boolean)),
+  RECORD_AI_TIMEOUT_MS: z.coerce.number().int().positive().default(45_000),
   // Plant-local display time zone; storage is always UTC.
   DISPLAY_TZ: z.string().default('Asia/Kolkata'),
 });

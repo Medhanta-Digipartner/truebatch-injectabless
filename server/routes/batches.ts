@@ -1022,12 +1022,13 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
 
   // TI-22: the batch record as a PDF: a complete copy with its values, calculations, changes, notes and signatures. A
   // packing record carries the whole batch record of the filled units, with one index (client review, 20 Dec 2026).
-  app.get<{ Params: { id: string } }>('/api/batches/:id/pdf', anyUser, async (req, reply) => {
+  app.get<{ Params: { id: string }; Querystring: { view?: string } }>('/api/batches/:id/pdf', anyUser, async (req, reply) => {
     const id = parseId(req.params.id);
     const l = id === null ? null : await loadBatch(sql, id);
     if (!l) return reply.code(404).send({ error: 'not_found' });
     const { name, pdf } = await recordPdf(app, sql, l, req.user!.fullName);
-    return sendPdf(reply, name, Buffer.from(pdf));
+    // view=1: opened in the browser, so a link can name a page (#page=66).
+    return sendPdf(reply, name, Buffer.from(pdf), req.query.view === '1');
   });
 
   // The reports of the other products attached to the record (client review, 19 Dec 2026): the list, and each as its own PDF.

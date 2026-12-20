@@ -49,6 +49,8 @@ export interface Me {
   permissions: string[];
   // A demo installation (server/demo.ts): every screen says DEMO; waits may be skipped.
   demo?: boolean;
+  // Questions about a record are answered here (server/ask.ts).
+  ai?: boolean;
 }
 export const can = (me: Me, code: string) => me.permissions.includes(`truebatch_injectables.${code}`);
 

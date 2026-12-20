@@ -102,7 +102,7 @@ export function render(def: TDocumentDefinitions): Promise<Buffer> {
   });
 }
 
-export function sendPdf(reply: FastifyReply, name: string, body: Buffer) {
+export function sendPdf(reply: FastifyReply, name: string, body: Buffer, view = false) {
   const safe = name.replace(/[^A-Za-z0-9._-]/g, '_');
-  return reply.header('content-type', 'application/pdf').header('content-disposition', `attachment; filename="${safe}.pdf"`).send(body);
+  return reply.header('content-type', 'application/pdf').header('content-disposition', `${view ? 'inline' : 'attachment'}; filename="${safe}.pdf"`).send(body);
 }

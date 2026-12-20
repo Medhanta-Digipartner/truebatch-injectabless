@@ -230,3 +230,19 @@
 .reports li.bad { border-left-color: var(--bad); }
 .reports li > span:first-child { flex: 1 1 260px; }
 .reports li small { display: block; color: var(--muted); }
+
+/* Questions about the record (Ask.tsx) */
+.ask-row { display: flex; gap: 10px; }
+.ask-row input { flex: 1; min-width: 0; min-height: 48px; padding: 0 14px; font: inherit; border: 1px solid #cdbfb6; border-radius: 10px; background: #fff; color: #2b2320; }
+.ask-ideas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.ask-ideas button { font: inherit; font-size: 0.88rem; min-height: 40px; padding: 6px 12px; border: 1px solid #f3c9b0; border-radius: 20px; background: #fff3ea; color: #8f2a0a; cursor: pointer; }
+.ask-ideas button:disabled { opacity: 0.6; cursor: default; }
+.ask-wait { margin: 14px 0 0; padding: 12px 14px; border-radius: 10px; background: #fff3ea; color: #5a2b16; }
+.ask-wait b { display: block; }
+.ask-a { margin-top: 14px; padding: 14px 16px; border: 1px solid #ecdcd1; border-left: 4px solid #b8300c; border-radius: 10px; background: #fff; }
+.ask-a h3 { margin: 0 0 6px; font-size: 1rem; color: #8f2a0a; }
+.ask-text { margin: 0; white-space: pre-line; line-height: 1.5; }
+.ask-a ul { margin: 10px 0 8px; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 0.9rem; }
+.ask-a li a { font-weight: 650; color: #b8300c; }
+.ask-a small { color: #5f5f5f; }
+@media (max-width: 560px) { .ask-row { flex-direction: column; } }
