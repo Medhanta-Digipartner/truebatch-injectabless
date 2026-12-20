@@ -71,7 +71,7 @@ export function batchSummary(x: SummaryInput): SummaryRow[] {
   const all = worked.flatMap((v) => x.checks(v).map((c) => ({ v, c })));
   const said = (xs: typeof all) => xs.slice(0, MAX).map(({ v, c }) => ({ text: `${x.stepName(v)}: ${c.label} ${c.result || c.error || ''}${c.limit ? ` (limit ${c.limit})` : ''}`.trim(), to: to(v) }));
   const bad = all.filter(({ c }) => failed(c)), good = all.filter(({ c }) => passed(c));
-  add('Checks', bad.length ? `${plural(bad.length, 'check')} OUT OF LIMITS, ${good.length.toLocaleString('en-IN')} in limits` : `${plural(good.length, 'check')}, all in limits`, bad.length ? 'bad' : good.length ? 'good' : undefined, said(bad));
+  add('Checks', bad.length ? `${plural(bad.length, 'check')} OUT OF LIMITS, ${good.length.toLocaleString('en-IN')} in limits` : good.length ? `${plural(good.length, 'check')}, all in limits` : 'No result yet', bad.length ? 'bad' : good.length ? 'good' : undefined, said(bad));
   const cpp = all.filter(({ c }) => c.cpp && (failed(c) || passed(c)));
   if (cpp.length) { const out = cpp.filter(({ c }) => failed(c)).length; add('Critical parameters (CPP)', out ? `${out} of ${cpp.length} readings OUT OF LIMITS (named above)` : `${plural(cpp.length, 'reading')} against limits, all in limits`, out ? 'bad' : 'good', [{ text: 'See the list', to: 'cpp' }]); }
   const sensors = worked.filter((v) => x.blockOf(v)?.id === 'sensor-challenge' && v.values.given !== undefined);

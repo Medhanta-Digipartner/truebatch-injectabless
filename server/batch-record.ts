@@ -382,7 +382,7 @@ export function batchRecord(r: RecordInput, by: string, printedAt = new Date(), 
       tall = 40 + Math.ceil(facts.length / 3) * 24 + (two ? half : checks.length) * 13 + rightLines(ws, 780) * 10 + stripLines * 10 + links.length * 10;
     } else if (rest.length >= 6 && rest.every((x) => x.text.length <= 110 && !x.changes.length)) {
       // Many short facts (a machine accepted, a label read): three across, the checks under them, so the card stays whole.
-      rows.push([{ colSpan: 3, stack: [factGrid(rest.map((x) => [labelText(x.label, x.cpp, { color: C.grey }), valueCell(x, notes, unitOf(v))]), 3, 100), ...noteList(notes, xs)] } as TableCell, '', '']);
+      rows.push([{ colSpan: 3, stack: [factGrid(rest.map((x) => [labelText(x.label, x.cpp, { color: C.grey }), valueCell(x, notes, unitOf(v))].map((c) => ({ ...(c as object), ...(x.cpp ? { fillColor: C.cppTint } : {}) })) as [Content, Content]), 3, 100), ...noteList(notes, xs)] } as TableCell, '', '']);
       rows.push([{ ...(calcTable(ws, more) as object), colSpan: 3 } as TableCell, '', '']);
       const lines = (x: Shown) => Math.max(linesIn(x.cpp ? `${x.label} CPP` : x.label, 84, F.base), linesIn(x.text, 160, F.base) + (x.note && !notes.includes(x.note) ? linesIn(x.note, 160, F.note) : 0));
       let under = 0; for (let i = 0; i < rest.length; i += 3) under += Math.max(...rest.slice(i, i + 3).map(lines)) * 10 + 5;

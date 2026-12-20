@@ -37,7 +37,7 @@ describe('the batch summary', () => {
     expect(row(open, 'Deviations')).toMatchObject({ tone: 'bad', text: '1 deviation, 1 STILL OPEN', more: [{ text: 'DEV-1: Belt slipped (under investigation)', to: 'deviations' }] });
     expect(row({ status: 'in production' }, 'Decision')).toMatchObject({ tone: 'wait', text: 'Not released yet (in production)' });
     // A round that another followed is neither in nor out of limits.
-    expect(row({ checks: () => [pass({ verdicts: [{ kind: 'wait' }] })] }, 'Checks')!.text).toBe('0 checks, all in limits');
+    expect(row({ checks: () => [pass({ verdicts: [{ kind: 'wait' }] })] }, 'Checks')!.text).toBe('No result yet');
   });
 });
 
