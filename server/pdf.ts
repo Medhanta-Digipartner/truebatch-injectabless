@@ -33,11 +33,11 @@ const STAMP = /\b\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{
  */
 /**
  * Loop round 2 (1 Dec 2026) words of the printed record: a pH as people write it ("pH: 2.3 pH" reads "pH 2.3", "9.0 to
- * 9.6 pH" reads "pH 9.0 to 9.6"), and a count of one in the singular ("Rejects: closure: 1 unit").
+ * 9.6 pH" reads "pH 9.0 to 9.6"; the end of a code, "INS-PH-02 pH meter", is not a pH), and a count of one in the singular ("Rejects: closure: 1 unit").
  */
 export const printWords = (text: string) => text
   .replace(/(?<![\d.,±] ?)(\d+(?:\.\d+)?) to (\d+(?:\.\d+)?) pH\b/g, 'pH $1 to $2')
-  .replace(/(?<![\d.,±] ?)(-?\d+(?:\.\d+)?) pH\b/g, 'pH $1')
+  .replace(/(?<![\d.,±] ?)(?<![\w-])(-?\d+(?:\.\d+)?) pH\b(?! meter)/g, 'pH $1')
   .replace(/\bpH: pH /g, 'pH ')
   .replace(/(?<![\d.,])1 units\b/g, '1 unit');
 

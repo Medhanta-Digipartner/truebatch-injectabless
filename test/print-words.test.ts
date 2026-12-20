@@ -4,6 +4,7 @@ import { printWords } from '../server/pdf.js';
 
 describe('printed record words', () => {
   it('a pH reads "pH 2.3", never "pH: 2.3 pH"; a range "pH 9.0 to 9.6"', () => {
+    expect(printWords('PH-02 pH meter, sterile')).toBe('PH-02 pH meter, sterile');
     expect(printWords('pH: 2.3 pH')).toBe('pH 2.3');
     expect(printWords('pH: 9.3 pH (limit 9.0 to 9.6 pH)')).toBe('pH 9.3 (limit pH 9.0 to 9.6)');
     expect(printWords('9.3 pH; limit 9.0 to 9.6 pH')).toBe('pH 9.3; limit pH 9.0 to 9.6');

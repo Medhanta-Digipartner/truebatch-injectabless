@@ -131,14 +131,14 @@ async function equipment(app: FastifyInstance, l: LoadedBatch, steps: readonly L
 // What each kind of LEAD entry says, in the order people read it. A field not listed here, or empty, is not printed.
 const ENTRY_WORDS: [string, string][] = [['description', ''], ['notes', ''], ['occurredAt', 'Stopped'], ['reportedBy', 'Reported by'], ['failureCategory', 'Kind of failure'], ['rootCause', 'Cause'], ['workDone', 'Work done'], ['parts', 'Parts'],
   ['postRepairChecks', 'Checks after the work'], ['impactAssessment', 'Effect on the product'], ['programme', 'Programme'], ['cycleId', 'Cycle'], ['controllerRecordRef', 'Printout'], ['load', 'Load'], ['indicators', 'Indicators'],
-  ['asFound', 'As found'], ['asLeft', 'As left'], ['tolerance', 'Tolerance'], ['certificateRef', 'Certificate'], ['nextDue', 'Next due'], ['stage', 'Stage'], ['disinfectantLot', 'Disinfectant lot'], ['checklist', 'Checklist'],
+  ['asFound', 'As found'], ['asLeft', 'As left'], ['tolerance', 'Tolerance'], ['certificateRef', 'Certificate'], ['nextDue', 'Next due'], ['stage', 'Stage'], ['disinfectantLot', 'Disinfectant lot'], ['checklist', ''],
   ['workOrderRef', 'Work order'], ['serviceReportRef', 'Service report'], ['deviationRef', 'Deviation'], ['comment', 'Comment'], ['remarks', 'Remarks']];
 /** One entry in words: every part that was filled in, the checklist line by line with what was not ticked said so. */
 export function entryText(e: LeadEntry): string {
   const text = (k: string, v: unknown): string => {
     if (v === null || v === undefined || v === '' || typeof v === 'boolean') return '';
     if (k === 'checklist') { const all = Object.entries(v as Record<string, unknown>); const not = all.filter(([, ok]) => ok !== true).map(([n]) => n);
-      return [all.some(([, ok]) => ok === true) ? `ticked: ${all.filter(([, ok]) => ok === true).map(([n]) => n).join('; ')}` : '', not.length ? `NOT ticked: ${not.join('; ')}` : ''].filter(Boolean).join('. '); }
+      return [all.some(([, ok]) => ok === true) ? `Checklist ticked: ${all.filter(([, ok]) => ok === true).map(([n]) => n).join('; ')}` : '', not.length ? `NOT ticked: ${not.join('; ')}` : ''].filter(Boolean).join('. '); }
     if (k === 'parts') return (v as { name?: string; partNumber?: string; quantity?: number }[]).map((x) => `${x.name ?? x.partNumber ?? 'part'}${x.quantity ? ` × ${x.quantity}` : ''}`).join(', ');
     if (typeof v === 'object') return '';
     const t = String(v).trim();
@@ -177,7 +177,7 @@ async function equipmentLog(app: FastifyInstance, sql: Sql, l: LoadedBatch, step
       const broken = e.type === 'maintenance' && (e.subtype === 'breakdown' || e.data.kind === 'breakdown');
       if (broken) { breakdowns++; if (!e.end || !e.releasedBy) open++; }
       const kind = broken ? `BREAKDOWN${!e.end ? ': still open' : !e.releasedBy ? ': not released yet' : ''}` : `${words(e.type)}${e.subtype ? ` (${words(e.subtype).toLowerCase()})` : ''}${e.result ? `: ${words(e.result).toLowerCase()}` : ''}`;
-      return { cells: [`${u.code} ${u.name}`, e.end && e.end !== e.start ? `${plant(e.start)} to ${plant(e.end)}` : plant(e.start), kind, entryText(e), dash(e.performedBy),
+      return { cells: [`${u.code} ${u.name}`, e.end && e.end !== e.start ? `${plant(e.start)} to ${plant(e.end)}` : plant(e.start), kind, `${e.batch && e.batch !== l.batch.batchNo ? `After batch ${e.batch}. ` : ''}${entryText(e)}`, dash(e.performedBy ?? e.enteredBy),
         [e.verifiedBy ? `${e.verifiedBy}, ${plant(e.verifiedAt)}` : CHECKED.includes(e.type) ? 'Not checked' : 'Not needed', e.releasedBy && `Released: ${e.releasedBy}`].filter(Boolean).join('. ')], ...(broken || e.result === 'fail' ? { verdict: 'fail' as const } : {}) };
     });
   };

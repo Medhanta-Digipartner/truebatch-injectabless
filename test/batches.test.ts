@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Content, TDocumentDefinitions } from 'pdfmake/interfaces.js';
 import { batchRecordDoc } from '../server/batch-record.js';
 import { recordLate } from '../server/late.js';
-import { copyRecords } from '../server/record-copy.js';
+import { copyRecords, FORM } from '../server/record-copy.js';
 import { loadBatch, recordInput } from '../server/routes/batches.js';
 import { call, freshApp, handLabels, login, proofFor, seedUser, type TestApp } from './helpers.js';
 import { small, tablet } from './engine-fixture.js';
@@ -508,7 +508,7 @@ describe('production approval, QC approval and QA release', () => {
     await t.owner.unsafe('alter table record_copies disable trigger record_copies_insert_only; update record_copies set form = 1; alter table record_copies enable trigger record_copies_insert_only');
     expect(await copyRecords(t.app, t.sql, 50)).toContain(no);
     expect(await copyRecords(t.app, t.sql, 50)).not.toContain(no);
-    expect((await t.owner`select form from record_copies where batch_id = ${id} order by id`).map((x) => x.form)).toEqual([1, 2]);
+    expect((await t.owner`select form from record_copies where batch_id = ${id} order by id`).map((x) => x.form)).toEqual([1, FORM]);
     const [c] = await t.owner.unsafe<{ contents: { title: string; id: string }[]; sha256: string; pdf: Buffer }[]>(`select contents, sha256, pdf from ${t.schema}_report.batch_record_v1 where batch_number = $1`, [no]);
     expect(c!.contents.map((x) => x.title)).toEqual(expect.arrayContaining(['Signatures', 'Release decision']));
     expect(createHash('sha256').update(c!.pdf).digest('hex')).toBe(c!.sha256);

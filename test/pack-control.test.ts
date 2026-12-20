@@ -233,9 +233,9 @@ describe('a packing batch through the new steps, linked', () => {
     expect(a.tables[0]!.rows.map((x) => x.cells.slice(0, 1).concat(x.cells[2]!))).toEqual([['PK-01 Labelling room', 'Area cleaning']]);
     const mine = a.tables[1]!.rows.filter((x) => x.cells[0] === 'LL-01 Labeller 1');
     expect(mine.map((x) => [x.cells[2], x.cells[3], x.cells[5]!.replace(/, .*?IST/, ''), x.verdict ?? null])).toEqual([
-      ['Equipment cleaning', 'No text recorded', 'PRIYA', null],
+      ['Equipment cleaning', 'After batch TIP-BEFORE. No text recorded', 'PRIYA', null],
       ['BREAKDOWN', 'Label sensor did not react. Cause: Loose cable. Work done: Cable fixed. Parts: Cable clamp × 2. Checks after the work: 20 labels checked', 'QA ONE. Released: QA ONE', 'fail'],
-      ['General log', 'Glass guard closed. Checklist: ticked: Guard closed. NOT ticked: Lamp on', 'Not needed', null]]);
+      ['General log', 'Glass guard closed. Checklist ticked: Guard closed. NOT ticked: Lamp on', 'Not needed', null]]);
     expect(Object.fromEntries(a.facts)).toMatchObject({ Breakdowns: '1, repaired and released' });
     expect(a.verdict).toBeUndefined();
     await add(93, 'maintenance', 'breakdown', '10 minutes', null, { kind: 'breakdown', description: 'Stopped again' });
