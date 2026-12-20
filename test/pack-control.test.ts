@@ -38,7 +38,7 @@ export function controlled(): MasterDoc {
     { ...issue, key: 'labelling', name: 'Labelling', machineTypes: [], roomTypes: area, steps: [
       s1('clear', 'pack-clearance', 2, clearance), s1('accept', 'pack-machine-acceptance', 1), s1('units-at-line', 'pack-batch-at-line', 1), s1('labels-at-line', 'pack-material-at-line', 1, { material: { formula: 'label' } }),
       s1('setup', 'line-setup', 1), recipe('recipe', 'LBL-01'), challenge('missing-label', 'Missing-label sensor'), rounds('coding', 'coding-check'),
-      rounds('running', 'labelling-run', { speedLimit: lim('units/min', '150', '250'), coderTempLimit: lim('°C', '110', '140'), positionLimit: lim('mm', undefined, '1.0') }), rounds('inspection', 'online-inspection')] },
+      rounds('running', 'labelling-run', { speedLimit: lim('units/min', '150', '250'), coderTempLimit: lim('°C', '110', '140'), positionLimit: lim('mm', undefined, '1.0') }), rounds('inspection', 'online-inspection'), challenge('missing-label-end', 'Missing-label sensor')] },
     { ...issue, key: 'cartoning', name: 'Cartoning', machineTypes: [], roomTypes: area, steps: [
       s1('clear', 'pack-clearance', 2, clearance), s1('accept', 'pack-machine-acceptance', 1), s1('cartons-at-line', 'pack-material-at-line', 1, { material: { formula: 'carton' } }), recipe('recipe', 'CTN-01'), challenge('missing-leaflet', 'Leaflet sensor'),
       rounds('running', 'cartoning-run', { speedLimit: lim('packs/min', '20', '40'), glueTempLimit: lim('°C', '140', '170'), packWeightLimit: lim('g', '80', '90') }), rounds('cartons', 'carton-check')] },
@@ -197,8 +197,13 @@ describe('a packing batch through the new steps, linked', () => {
     await step('1.1.5.1', { machine: LBL, recipeRead: 'LBL-01', versionRead: '2', ...yes('setPoints', 'locked') });
     await step('1.1.6.1', { machine: LBL, when: 'at start', given: '3', caught: '3', ...yes('reacted', 'reset') });
     await step('1.1.7.1', { printedBatch: 'TI260001', printedMfg: '11/2026', printedExpiry: '10/2028', printedMrp: '125.00', ...yes('legible', 'packingDone') });
-    await step('1.1.8.1', { speed: '200', coderTemp: '125', position: '0.4', good: '9990', rejected: '10', ...yes('sensorsOn', 'packingDone') });
+    await step('1.1.8.1', { speed: '200', coderTemp: '125', position: '0.4', good: '4000', rejected: '4', sensorsOn: 'yes', packingDone: 'no' });
     await step('1.1.9.1', yes('appearance', 'complete', 'samplesKept', 'packingDone'));
+    // The challenge at the end waits for the end of the run: not offered, and refused, after its first round only.
+    expect(await stepOf('1.1.10.1')).toMatchObject({ state: 'waiting', blocked: expect.stringContaining('Waits for the end of') });
+    expect((await as('op1', 'POST', `/api/batches/${b}/steps/1.1.10.1/start`)).statusCode).toBe(409);
+    await step('1.1.8.2', { speed: '200', coderTemp: '125', position: '0.4', good: '9990', rejected: '10', ...yes('sensorsOn', 'packingDone') });
+    await step('1.1.10.1', { machine: LBL, when: 'at the end', given: '3', caught: '3', ...yes('reacted', 'reset') });
     expect(await step('2.1.0.1', { line: CTN, ...clear })).toMatchObject({ state: 'clean', cleanedCheckedBy: 'PRIYA' });
     await step('2.1.1.1', { machine: CTN, ...yes('labelRight', 'partsRight', 'safetyRight', 'accepted') });
     await step('2.1.2.1', { scan: scan.issueCode({ batchNo: no, material: 'PM-103', lot: 'CARTON-1' }), scanRoom: 'PK-01', ...yes('specimen', 'match') });

@@ -367,9 +367,13 @@ export function openSteps(doc: MasterDoc, events: readonly StepEvent[], now: Dat
     const logs: StepView[] = [];
     for (let sub = 1; sub <= (s.kind === 'sub-batch' ? s.count ?? 1 : 1); sub++) {
       let gate: string | null = why[0] ?? null;
+      let running: string | null = null;
       s.steps.forEach((st, ti) => {
         let last: StepView;
         const isLog = !!findBlock(st.block)?.log;
+        // 20 Dec 2026: the checks alongside a packing line run beside each other; a step after them that is not one of them
+        // (the sensors challenged again at the end) opens only when the line has finished.
+        if (running && gate === null && !findBlock(st.block)?.periodic?.alongside) gate = running;
         const before = gate;
         const log: StepView[] = [];
         for (let round = 1; ; round++) {
@@ -413,6 +417,7 @@ export function openSteps(doc: MasterDoc, events: readonly StepEvent[], now: Dat
         // A periodic check that runs alongside (packing): what follows opens once its first round is done.
         const first = findBlock(st.block)?.periodic?.alongside ? steps.find((x) => x.id === keyId({ stage: si, sub, step: ti, round: 1 })) : undefined;
         gate = first ? (finished(first, st.waitForCheck) ? null : `Waits for the first check of “${stepTitle(doc, st)}”`) : after(doc, st, last!, st.waitForCheck);
+        if (first && findBlock(st.block)?.packing && after(doc, st, last!, st.waitForCheck) !== null) running ??= `Waits for the end of “${stepTitle(doc, st)}”`;
         if (after(doc, st, last!, true) !== null) closed = false;
         // Owner 30 Nov 2026: every room's line clearance (each round) is finished and checked before the stage closes.
         if (st.block.id === ROOM_CLEARANCE && steps.some((x) => x.key.stage === si && x.key.sub === sub && x.key.step === ti && after(doc, st, x, true) !== null)) closed = false;

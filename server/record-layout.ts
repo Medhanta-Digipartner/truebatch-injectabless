@@ -115,7 +115,8 @@ function annexTable(t: AnnexTable): Content {
   if (!t.rows.length) return { stack: [...title, { text: t.empty ?? 'None.', italics: true, fontSize: 8 }] } as Content;
   const rows = t.rows.map((r) => t.head.map((_h, i) => small(r.cells[i] ?? '', { ...(r.verdict === 'fail' ? { fillColor: C.failTint } : {}),
     ...(r.verdict && i === t.head.length - 1 ? { bold: true, color: r.verdict === 'pass' ? C.pass : C.red } : {}) })));
-  return { stack: [...title, { table: { headerRows: 1, dontBreakRows: true, widths: t.widths ?? t.head.map(() => '*'), body: [t.head.map((h) => th(h)), ...rows] }, layout: list(1) }] } as Content;
+  // A short table stays on one page with its title.
+  return { unbreakable: rows.length <= 10, stack: [...title, { table: { headerRows: 1, dontBreakRows: true, widths: t.widths ?? t.head.map(() => '*'), body: [t.head.map((h) => th(h)), ...rows] }, layout: list(1) }] } as Content;
 }
 export const annexName = (a: Annex) => [a.title, a.reference].filter(Boolean).join(' ');
 /** One attached report on its own page: what it is, where it was read from and when, the steps that rest on it. */
