@@ -369,7 +369,7 @@ async function deviations(app: FastifyInstance, l: LoadedBatch, asOf: string): P
       ...(d.equipment_code ? [['Machine or room', [d.equipment_code, d.equipment_name].filter(Boolean).join(' ')] as [string, string]] : []), ['Investigated by', dash(d.investigator)]],
     tables: [{ title: 'Investigation and decision', head: ['Point', 'What DIVE has'], widths: [150, '*'], empty: 'Not investigated yet.', rows: text([['First impact assessment', d.initial_impact], ['Impact assessment', d.impact_assessment], ['Why it happened', d.five_whys?.replaceAll(' / ', '\n')],
       ['Root cause', [d.root_cause, d.root_cause_category && `Category: ${d.root_cause_category}.`].filter(Boolean).join(' ')], ['Conclusion', d.conclusion], ['Other batches affected', others], ['Final impact on the batch', d.final_impact], ['Decision on the batch', d.batch_disposition], ['Closure summary', d.closure_summary]]) },
-    { title: 'Corrective and preventive actions (CAPA)', head: ['CAPA', 'In', 'What', 'Corrective actions', 'Preventive actions', 'Owner', 'Due', 'Status', 'Effectiveness'], widths: [72, 42, '*', 120, 120, 60, 55, 70, 62], rows: capas,
+    { title: 'Corrective and preventive actions (CAPA)', head: ['CAPA', 'In', 'What', 'Corrective actions', 'Preventive actions', 'Owner', 'Due', 'Status', 'Effectiveness'], widths: [88, 38, '*', 112, 112, 60, 55, 70, 62], rows: capas,
       empty: q.state === 'down' && !capas.length ? `${PROVIDER_NAME.qms} did not answer: its CAPAs are not shown.` : d.no_capa_reason ? `No CAPA. Reason: ${d.no_capa_reason}` : 'No CAPA recorded.' },
     { title: 'Signed by', head: ['Step', 'Person', 'When'], widths: [150, '*', 150], rows: signed, empty: 'Nothing signed yet.' }] }];
   });

@@ -91,7 +91,44 @@ export function pageFrame(title: string, by: string, content: Content[], now = n
   };
 }
 
-export function render(def: TDocumentDefinitions): Promise<Buffer> {
+// pdfmake drops, without a word, an unbreakable block that does not fit even a fresh page (21 Dec 2026: the stage band
+// and first step of most stages were missing from batch records). Each such block is noted by the link ids in it, and
+// the document is laid out again with those blocks allowed to run over pages. A record never loses content.
+type Fragment = { items: { type: string; item: { id?: string } }[] };
+let dropped: Set<string> | null = null;
+{
+  const PageElementWriter = createRequire(import.meta.url)('pdfmake/src/pageElementWriter.js') as { prototype: Record<string, unknown> };
+  PageElementWriter.prototype.addFragment = function (this: { writer: { addFragment: (...a: unknown[]) => boolean }; moveToNextPage: () => void }, fragment: Fragment, x?: unknown, y?: unknown, keep?: unknown) {
+    if (this.writer.addFragment(fragment, x, y, keep)) return;
+    this.moveToNextPage();
+    if (this.writer.addFragment(fragment, x, y, keep)) return;
+    const ids = fragment.items.flatMap((i) => (i.type === 'line' && i.item.id ? [i.item.id] : []));
+    dropped?.add(ids.length ? ids[0]! : '*');
+  };
+}
+const copy = <T>(x: T): T => (Array.isArray(x) ? x.map(copy) : x && typeof x === 'object' && Object.getPrototypeOf(x) === Object.prototype ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, copy(v)])) : x) as T;
+const holds = (n: unknown, ids: ReadonlySet<string>): boolean => !!n && typeof n === 'object' && ((n as { id?: string }).id !== undefined && ids.has((n as { id: string }).id) || Object.values(n).some((v) => holds(v, ids)));
+const loosen = (n: unknown, ids: ReadonlySet<string>): void => {
+  if (!n || typeof n !== 'object') return;
+  const o = n as Record<string, unknown>;
+  if (o.unbreakable && (ids.has('*') || holds(o, ids))) delete o.unbreakable;
+  Object.values(o).forEach((v) => loosen(v, ids));
+};
+
+export async function render(def: TDocumentDefinitions): Promise<Buffer> {
+  const lost = new Set<string>();
+  for (let pass = 0; ; pass++) {
+    const fresh = copy(def);
+    loosen(fresh.content, lost);
+    dropped = new Set();
+    const out = await renderOnce(fresh);
+    const now = dropped; dropped = null;
+    if (!now.size || pass >= 3) return out;
+    now.forEach((id) => lost.add(id));
+  }
+}
+
+function renderOnce(def: TDocumentDefinitions): Promise<Buffer> {
   const doc = printer.createPdfKitDocument(def);
   const chunks: Buffer[] = [];
   return new Promise((resolve, reject) => {

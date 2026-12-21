@@ -42,7 +42,7 @@ export async function recordPdf(app: FastifyInstance, sql: Sql, l: LoadedBatch, 
 }
 
 /** The form of the record. 2: with the equipment and area logbook; 3: who entered each note; 4: a room's period starts at the last use of a machine in it. Raised when the record gains a report: every released batch is then copied once more. */
-export const FORM = 5;
+export const FORM = 6;
 
 /**
  * Keeps the record of released batches that have no copy yet (or none in the present form), and once more half an hour after the release (the

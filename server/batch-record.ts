@@ -123,7 +123,10 @@ export function batchRecord(r: RecordInput, by: string, printedAt = new Date(), 
   };
   const workedOf = new Map(steps.map((v) => { const b = blockFor(v); return [v.id, b ? workedLines(b, v, cutShort(ended, v, steps), unitOf(v), followedBy(v, steps)).map((w) => asTyped(w, v)) : []] as const; }));
   const bad = (v: StepView) => workedOf.get(v.id)!.some((w) => w.error || w.verdicts.some((x) => x.kind === 'fail'));
-  const count = (vs: readonly StepView[], kind: Verdict['kind']) => vs.reduce((n, v) => n + workedOf.get(v.id)!.reduce((m, w) => m + w.verdicts.filter((x) => x.kind === kind).length, 0), 0);
+  // A check counts once, as the summary counts it: out of limits when any of its verdicts fails (or it has an error),
+  // in limits when it has a pass and no fail (owner, 21 Dec 2026: the tile said 169, the summary 168).
+  const isKind = (w: Worked, kind: Verdict['kind']) => { const fail = !!w.error || w.verdicts.some((x) => x.kind === 'fail'); return kind === 'fail' ? fail : kind === 'pass' ? !fail && w.verdicts.some((x) => x.kind === 'pass') : !fail && w.verdicts.some((x) => x.kind === kind); };
+  const count = (vs: readonly StepView[], kind: Verdict['kind']) => vs.reduce((n, v) => n + workedOf.get(v.id)!.filter((w) => isKind(w, kind)).length, 0);
 
   // The deviations of the notes: the number written with the note, or the one Deviations filed from it (read live).
   const devs = deviations(events, batchEvents, r.deviationsRead);
@@ -478,8 +481,10 @@ export function batchRecord(r: RecordInput, by: string, printedAt = new Date(), 
     const mine = stageSteps[si]!;
     const about = [s.kind === 'preparation' ? 'Preparation' : s.kind === 'sub-batch' ? `${s.count} sub-batches` : 'Stage', s.role, s.roomTypes.length ? `rooms: ${s.roomTypes.join(', ')}` : '', ...yieldsOf(si)].filter(Boolean).join(' · ');
     const out = count(mine, 'fail');
-    const head: Content[] = [anchor(stageAt(si)),
-      { table: { widths: ['*', 'auto'], body: [[{ text: runs(`Stage ${si + 1}: ${s.name}`), bold: true, fontSize: 16, color: '#ffffff', fillColor: stageColor(si), margin: [8, 5, 0, 6] },
+    // The link lands on the stage's own title: an invisible first line of an unbreakable block was lost on its way to
+    // the PDF for every stage that did not start a page (21 Dec 2026: the index skipped those stages).
+    const head: Content[] = [
+      { table: { widths: ['*', 'auto'], body: [[{ text: runs(`Stage ${si + 1}: ${s.name}`), id: stageAt(si), bold: true, fontSize: 16, color: '#ffffff', fillColor: stageColor(si), margin: [8, 5, 0, 6] },
         { text: runs(`${count(mine, 'pass')} checks in limits${out ? ` · ${out} OUT OF LIMITS` : ''}`), bold: true, fontSize: 9.5, color: '#ffffff', fillColor: out ? C.red : stageColor(si), margin: [8, 10, 8, 0] }]] }, layout: bare, margin: [0, 8, 0, 3] } as Content,
       small(about, { margin: [0, 0, 0, 2] }),
       // Owner 30 Nov 2026: each room the stage used, with its own line clearance (a room used without one in red).
@@ -493,10 +498,13 @@ export function batchRecord(r: RecordInput, by: string, printedAt = new Date(), 
       same.forEach((x) => done.add(x.id));
       parts.push(same.length > 1 ? roundsCard(same) : stepCard(v));
     }
-    // The stage's band keeps with its first step.
+    // The stage's band is a block of its own, and starts the next page when it would stand low on this one (headline
+    // level 1, server/pdf.ts). It was kept in one unbreakable block with its first step: pdfmake drops a block taller
+    // than a page without a word, and so the band and the first step (the line clearance) of most stages were missing
+    // from the PDF (found 21 Dec 2026).
     const first = parts.shift();
     const stage: Content[] = !first ? [{ stack: [...head, { text: 'No steps.', italics: true, fontSize: 8 }], unbreakable: true }]
-      : first.whole ? [{ stack: [...head, { ...(first.content as object), unbreakable: undefined } as unknown as Content], unbreakable: true }] : [{ stack: head, unbreakable: true }, first.content];
+      : [{ stack: head, unbreakable: true, headlineLevel: 1 } as Content, first.content];
     add(`Stage ${si + 1}: ${s.name}`, stageAt(si), [...stage, ...parts.map((p) => p.content)]);
   });
 

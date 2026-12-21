@@ -83,7 +83,7 @@ export function batchSummary(x: SummaryInput): SummaryRow[] {
 
   // QC, from the reports attached.
   const qc = x.annexes.filter((a) => a.reference && (a.kind === 'in-process' || a.kind === 'release'));
-  if (qc.length) add('QC results', qc.map((a) => `${a.reference} ${a.verdict === 'pass' ? 'complies' : a.verdict === 'fail' ? 'DOES NOT COMPLY' : 'no decision yet'}`).join('; '), qc.some((a) => a.verdict === 'fail') ? 'bad' : qc.every((a) => a.verdict === 'pass') ? 'good' : 'wait', qc.map((a) => ({ text: a.reference!, to: a.id })));
+  if (qc.length) add('QC results', qc.every((a) => a.verdict === 'pass') ? `${plural(qc.length, 'report')}, ${qc.length > 1 ? 'all comply' : 'complies'}:` : qc.filter((a) => a.verdict !== 'pass').map((a) => `${a.reference} ${a.verdict === 'fail' ? 'DOES NOT COMPLY' : 'no decision yet'}`).join('; ') + (qc.some((a) => a.verdict === 'pass') ? `; the others comply` : '') + ':', qc.some((a) => a.verdict === 'fail') ? 'bad' : qc.every((a) => a.verdict === 'pass') ? 'good' : 'wait', qc.map((a) => ({ text: a.reference!, to: a.id })));
 
   // What went wrong and what was corrected.
   const reports = x.annexes.filter((a) => a.kind === 'deviation' && a.reference);
