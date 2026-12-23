@@ -105,6 +105,9 @@ export function sameUnit(a: string | null | undefined, b: string | null | undefi
  */
 export function inProcessUnit(r: Pick<QcResult, 'unit' | 'figure' | 'individual'>, unit: string): boolean {
   if (sameUnit(r.unit, unit)) return true;
+  // A count field (CFU: a biological indicator or a bioburden sample) takes a bioburden result QLIMS reports per volume
+  // or amount sampled ("CFU/100 mL", "CFU/g"): QLIMS asks a per-volume unit for a bioburden limit; the count is the same.
+  if (sameUnit(unit, 'CFU') && /^\s*CFU\s*\/\s*\d*\s*(mL|L|g|units?)\s*$/i.test(r.unit ?? '')) return true;
   return r.figure === 'AV' && !(r.unit ?? '').trim() && !!r.individual?.length && sameUnit(unit, '%');
 }
 /** Why this result may not fill a field in `unit`; null when it may (its CoA is checked by coaRefusal). */
