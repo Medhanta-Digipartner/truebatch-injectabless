@@ -72,6 +72,17 @@ const ROUNDS_ACROSS = 5;
 
 /** A section of the record: its title and the id its first page carries. */
 export interface RecordSection { title: string; id: string }
+export const GLANCE_BREAK = 'glance-break';
+/** pdfmake calls this for every node in order: it notes the page the summary starts on, then breaks before the glance
+ *  only when the glance would start on that same page. */
+export function summaryBreak(): Pick<TDocumentDefinitions, 'pageBreakBefore'> {
+  let summaryPage = -1;
+  return { pageBreakBefore: (node) => {
+    const at = node.pageNumbers?.[0] ?? -1;
+    if (node.id === 'summary') summaryPage = at;
+    return node.id === GLANCE_BREAK && at === summaryPage;
+  } };
+}
 export const batchRecordDoc = (r: RecordInput, by: string, printedAt = new Date(), demo = false): TDocumentDefinitions => batchRecord(r, by, printedAt, demo).def;
 /** The record and its contents, so a complete record (server/full-record.ts) can list them in one index. */
 export function batchRecord(r: RecordInput, by: string, printedAt = new Date(), demo = false): { def: TDocumentDefinitions; contents: RecordSection[] } {
@@ -196,7 +207,9 @@ export function batchRecord(r: RecordInput, by: string, printedAt = new Date(), 
   const summary = batchSummary({ pack: !!doc.pack, status: statusWords(view.status, !!doc.pack), ended: !!ended, steps, stages: doc.stages.map((s) => s.name), blockOf: blockFor, checks: (v) => workedOf.get(v.id)!, stepName, events, batchEvents,
     made: `${doc.pack ? `${h.productName}, batch ${valueText(facts?.values.bulk)}` : `${batchText(doc).split(' · ')[0]} of ${h.productName}`}, to master version ${r.versionNo}`,
     deviations: devs, late: lateItems(doc, events, now).length, signatures: r.signatures.length, annexes });
-  content.push(...summaryTable(summary), { text: ' ', fontSize: 1, pageBreak: 'before' } as Content, ...glance);
+  // The glance starts a new page only when the summary ended on its first page: a summary that runs over by a line goes
+  // on with the glance under it, so no page holds just its last line (owner, 24 Dec 2026: page 3 held only "Decision").
+  content.push(...summaryTable(summary), { text: ' ', fontSize: 1, id: GLANCE_BREAK } as Content, ...glance);
 
   // ---- The sections, first collected, so the contents list only what the record has.
   const body: Content[] = [];
@@ -561,7 +574,7 @@ export function batchRecord(r: RecordInput, by: string, printedAt = new Date(), 
       { text: '\u00a0CHANGED\u00a0', bold: true, color: C.red, background: '#ffe58a' }, { text: ' a corrected value, the original struck through, with the reason     ' }, { text: 'this colour', bold: true, color: C.brand }, { text: ' a link inside this file' }] }]] }, layout: bare }], unbreakable: true } as unknown as Content);
   content.push({ ...(anchor('record-start') as object), pageBreak: 'before' } as Content, ...body, ...pages);
 
-  return { contents: toc.map(([title, id]) => ({ title, id })), def: pageFrame(`${doc.pack ? 'TrueBatch Injectables Packing' : 'TrueBatch Injectables'} · ${record} ${r.batch.batchNo} · ${h.productCode} ${h.productName}`, by, content, printedAt, demo) };
+  return { contents: toc.map(([title, id]) => ({ title, id })), def: { ...summaryBreak(), ...pageFrame(`${doc.pack ? 'TrueBatch Injectables Packing' : 'TrueBatch Injectables'} · ${record} ${r.batch.batchNo} · ${h.productCode} ${h.productName}`, by, content, printedAt, demo) } };
 }
 
 /** What kind of step it is, for the line over its title. */
